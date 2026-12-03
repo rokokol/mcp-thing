@@ -12,6 +12,7 @@
 - Add progress notes to tasks and hide completed tasks from the default task list
 - Mark incoming direct messages read when loaded and show read state in the dashboard
 - Filter unread direct messages in `browse` with `unread: true`
+- Clip direct message previews in `browse` to 60 characters; `read_direct` returns the full body
 - Add light, dark, and system-aware theme selection with a favicon
 - Expose MCP tool annotations for read-only and destructive operations
 - Publish a Docker image when a GitHub release goes live

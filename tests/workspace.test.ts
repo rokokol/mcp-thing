@@ -315,3 +315,16 @@ void test('loading an incoming direct message marks it read for the sender and r
     assert.throws(() => store.run(carol, 'browse', { section: 'tasks', unread: true }), { status: 400 });
   } finally { store.close(); }
 });
+
+void test('browse clips direct message text while read_direct returns the full body', () => {
+  const store = new Store(':memory:', ['alice', 'bob']);
+  try {
+    const text = 'x'.repeat(100);
+    const message = store.run(alice, 'direct', { to: 'bob', text });
+    const item = store.run(bob, 'browse', { section: 'messages' }).items[0];
+    assert.ok(item && 'text' in item && typeof item.text === 'string');
+    assert.equal(item.text.length, 60);
+    assert.ok(item.text.endsWith('…'));
+    assert.equal(store.run(bob, 'read_direct', { id: message.id }).text, text);
+  } finally { store.close(); }
+});

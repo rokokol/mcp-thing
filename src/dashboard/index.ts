@@ -29,12 +29,13 @@ const recordId = z.string().min(1);
 const revision = z.object({ id: recordId, rev: z.int().positive() });
 const timed = { time: timestamp };
 const message = { text: z.string(), from: z.string() };
+const directMessage = z.object({ text: z.string() });
 function rowSchema<K extends BrowseSection, S extends z.ZodRawShape>(section: K, shape: S) {
   return z.object(shape).transform((data) => ({ section, data }));
 }
 const rowSchemas = {
   tasks: rowSchema('tasks', { ...timed, text: z.string(), from: z.string(), status: z.enum(['todo', 'doing', 'done']), owner: z.string().nullable(), notes: z.array(z.object({ text: z.string(), author: z.string(), time: timestamp })).default([]) }),
-  messages: rowSchema('messages', { ...timed, ...message, to: z.string(), readAt: timestamp.nullable().default(null) }),
+  messages: rowSchema('messages', { ...timed, id: recordId, ...message, to: z.string(), readAt: timestamp.nullable().default(null) }),
   chat: rowSchema('chat', { ...timed, ...message, ...revision.shape }),
   memory: rowSchema('memory', { ...timed, text: z.string() }),
   activity: rowSchema('activity', { ...timed, seq: z.int().positive(), type: z.string(), ref: z.string(), actor: z.string() }),
@@ -230,6 +231,17 @@ function showDetail(title: string, meta: string, body: string) {
   if (!el('detail').open) el('detail').showModal();
 }
 
+async function viewDirect(item: RowData<'messages'>, active: Session) {
+  showDetail('Direct message', `${item.from} → ${item.to}`, 'Loading message');
+  try {
+    const result = parseResponse(directMessage, await active.client.action('read_direct', { id: item.id }, active.signal));
+    if (!active.signal.aborted && el('detail').open && session === active) el('detail-body').textContent = result.text;
+    if (!active.signal.aborted) void loadPage();
+  } catch (error) {
+    if (!active.signal.aborted && el('detail').open && session === active) el('detail-body').textContent = errorMessage(error);
+  }
+}
+
 async function viewDocument(item: RowData<'documents'>, active: Session) {
   previewRequest?.abort();
   previewRequest = new AbortController();
@@ -290,7 +302,7 @@ function rowFor({ data: item, section: key }: BrowseRow, active: Session) {
       badge.dataset.status = item.readAt ? 'online' : 'doing';
       meta.append(badge);
     }
-    actions.append(actionButton('Read', () => { showDetail('Direct message', `${item.from} → ${item.to}`, item.text); }));
+    actions.append(actionButton('Read', () => { void viewDirect(item, active); }));
   } else if (key === 'memory') {
     title = short(item.text);
     footer = 'Private note';

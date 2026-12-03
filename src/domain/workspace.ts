@@ -15,6 +15,11 @@ const chatBody = summary.extend({ from: z.string(), to: z.string(), text: z.stri
 const messageBody = summary.pick({ editedAt: true, readAt: true }).extend({ text: z.string() });
 const taskBody = summary.extend({ notes: z.array(noteBody).max(100).default([]), notesText: z.string().default('') });
 const watcherBody = z.object({ ...actions.watch_add[1], name: z.string() });
+const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+function clipMessage(text: string) {
+  const chars = Array.from(segmenter.segment(text), ({ segment }) => segment);
+  return chars.length > 60 ? `${chars.slice(0, 59).join('')}…` : text;
+}
 type Watcher = z.output<typeof watcherBody> & { id: string; time: number };
 
 interface Claim { session: string; agent: string }
@@ -163,7 +168,10 @@ export class Store extends EventEmitter<{ change: [] }> {
       const { result, ...view } = this.#db.browse(user.id, input);
       if (result.kind === null) return { ...view, items: result.rows };
       const { kind } = result;
-      return { ...view, items: result.rows.map((row) => this.#decorate(kind, recordItem(kind, row))) };
+      return { ...view, items: result.rows.map((row) => {
+        const item = this.#decorate(kind, recordItem(kind, row));
+        return kind === 'direct' ? { ...item, text: clipMessage(item.text ?? '') } : item;
+      }) };
     }),
     watch_add: command(actions.watch_add[1], (user, input) => {
       if (!input.section && !input.ref && !input.query && !input.status && !input.actor) {
