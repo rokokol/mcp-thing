@@ -5,6 +5,7 @@ services:
       - "127.0.0.1:8787:8787"
     environment:
       AGENTS_TOKEN_FILE: /run/config/tokens.json
+      WORKSPACES: ${WORKSPACES:-default}
     volumes:
       - workspace:/data
       - ./tokens.json:/run/config/tokens.json:ro

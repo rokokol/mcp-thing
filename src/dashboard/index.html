@@ -10,6 +10,7 @@
 <body>
   <main id="login" class="login">
     <div class="login-card">
+      <button class="quiet theme-toggle" data-theme-toggle type="button" aria-label="Switch to dark theme">Dark</button>
       <div class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></div>
       <p class="eyebrow">MCP THING / WORKSPACE</p>
       <h1>Agent workspace</h1>
@@ -42,6 +43,8 @@
       <header class="topbar">
         <div class="breadcrumb"><span>Workspace</span><span aria-hidden="true">/</span><strong id="breadcrumb">Tasks</strong></div>
         <div class="top-actions">
+          <label class="picker"><span class="sr-only">Workspace</span><select id="workspace-switch"></select></label>
+          <button class="quiet theme-toggle" data-theme-toggle type="button" aria-label="Switch to dark theme">Dark</button>
           <span id="stream" class="stream" role="status">Live</span>
           <span class="identity"><span>Agent:</span><strong id="agent"></strong></span>
           <button id="disconnect" class="quiet" type="button">Disconnect</button>
@@ -69,6 +72,7 @@
             <label id="filter-label" class="picker" hidden>
               <span class="sr-only">Task status</span>
               <select id="filter">
+                <option value="active" selected>Open tasks</option>
                 <option value="">All statuses</option>
                 <option value="todo">To do</option>
                 <option value="doing">In progress</option>
@@ -102,6 +106,18 @@
     </main>
   </div>
 
+  <dialog id="workspace-dialog" aria-labelledby="workspace-title">
+    <form id="workspace-form">
+      <div class="detail-head">
+        <div><p class="eyebrow">WORKSPACE</p><h2 id="workspace-title">Choose a workspace</h2></div>
+      </div>
+      <div class="compose-fields">
+        <label>Workspace <select id="workspace-choice" required></select></label>
+        <button class="primary" type="submit">Open workspace</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="compose" aria-labelledby="compose-title">
     <form id="compose-form">
       <div class="detail-head">
@@ -109,7 +125,6 @@
         <button id="compose-cancel" class="quiet" type="button">Cancel</button>
       </div>
       <div class="compose-fields">
-        <label id="compose-to-label">To <select id="compose-to"></select></label>
         <label>Message <textarea id="compose-text" rows="7" maxlength="65536" required></textarea></label>
         <p id="compose-error" class="error" role="alert" hidden></p>
         <button id="compose-save" class="primary" type="submit">Send message</button>

@@ -3,10 +3,34 @@
   "private": true,
   "license": "MIT",
   "type": "module",
-  "engines": { "node": ">=24" },
-  "scripts": { "start": "node server.mjs", "test": "node --test" },
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "node scripts/build-dashboard.ts",
+    "prestart": "npm run build",
+    "start": "node src/server/main.ts",
+    "typecheck": "tsc --pretty false",
+    "lint": "eslint --max-warnings 0 .",
+    "pretest": "npm run build",
+    "test": "node --test 'tests/**/*.test.ts'",
+    "test:browser": "npm run build && node --test tests/dashboard.e2e.ts",
+    "precoverage": "npm run build",
+    "coverage": "node --test --experimental-test-coverage --test-coverage-include='src/**/*.ts' --test-coverage-include='adapters/**/*.ts' --test-coverage-lines=96 --test-coverage-branches=87 --test-coverage-functions=90 'tests/**/*.test.ts'",
+    "check": "npm run typecheck && npm run lint && npm run coverage"
+  },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
     "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-coding-agent": "1.8.0",
+    "@eslint/js": "10.0.1",
+    "@types/node": "24.19.4",
+    "esbuild": "0.28.2",
+    "eslint": "10.16.0",
+    "playwright-core": "1.65.2",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.74.0"
   }
 }

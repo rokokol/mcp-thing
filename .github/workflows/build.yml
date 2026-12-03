@@ -1,0 +1,87 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        default: ''
+      export_image:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Type checks, lint, and tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - run: docker build --target verify .
+
+  browser:
+    name: Browser tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts
+      - run: npm exec --no -- playwright-core install --with-deps chromium
+      - run: npm run test:browser
+
+  image:
+    name: Runtime image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - name: Build the runtime image
+        shell: bash
+        run: |
+          revision=$(git rev-parse HEAD)
+          docker build --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
+            --label "org.opencontainers.image.revision=$revision" --tag mcp-thing:ci .
+          test "$(docker run --rm --entrypoint node mcp-thing:ci --version)" = "v$(<.node-version)"
+      - name: Start the image and test its public routes and database
+        shell: bash
+        run: |
+          token=synthetic-smoke-token-not-a-credential
+          config=$(mktemp)
+          trap 'rm -f -- "$config"' EXIT
+          printf '[{"id":"smoke","token":"%s"}]\n' "$token" > "$config"
+          chmod 0644 "$config"
+          id=$(docker run --detach --cap-drop ALL --security-opt no-new-privileges \
+            --env AGENTS_TOKEN_FILE=/tokens.json --mount "type=bind,src=$config,dst=/tokens.json,readonly" mcp-thing:ci)
+          trap 'docker logs "$id"; docker rm --force --volumes "$id"; rm -f -- "$config"' EXIT
+          docker exec --interactive --env "SMOKE_TOKEN=$token" "$id" \
+            node --input-type=module-typescript - < scripts/check-container.ts
+      - name: Save the tested image
+        if: inputs.export_image
+        run: docker image save --output "$RUNNER_TEMP/mcp-thing.tar" mcp-thing:ci
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: inputs.export_image
+        with:
+          name: release-image
+          path: ${{ runner.temp }}/mcp-thing.tar
+          if-no-files-found: error
+          retention-days: 1

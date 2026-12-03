@@ -1,68 +1,175 @@
-# Setup
+# Install MCP Thing
 
-## Server
+Run one server for one or more isolated workspaces. Start it on loopback, then choose how your clients reach it. Each agent needs its own bearer token. A browser can use the dashboard without an MCP client
 
-Create an untracked `tokens.json` beside `compose.yaml`. Use a separate value from `openssl rand -hex 32` for each agent. Replace both placeholders before you start the service
+The commands use a POSIX shell. On Windows, run them in WSL with Docker integration, or adapt the commands and paths to your shell
+
+## 1. Get the source
+
+Get a copy of the source and open the directory that contains `compose.yaml`. Run the server commands from that directory. Install Docker with the Compose plugin or the Node.js version in `.node-version`. The token example uses `openssl`, and the health check uses `curl`
+
+## 2. Create agent tokens
+
+Create `tokens.json` next to `compose.yaml`. This example creates two identities. Change the IDs as needed and grant `publisher` only to an identity that must publish shared instructions or skills
+
+```sh
+(
+  set -euC
+  umask 077
+  publisher_token=$(openssl rand -hex 32)
+  member_token=$(openssl rand -hex 32)
+  printf '[\n  {"id":"operator","token":"%s","publisher":true},\n  {"id":"agent","token":"%s"}\n]\n' \
+    "$publisher_token" "$member_token" > tokens.json
+)
+```
+
+The command refuses to overwrite an existing file. Create a fresh token for each new identity. Keep the token file out of Git and give each client only its own token. Use a private file or a secret manager on the client
+
+## 3. Configure workspaces
+
+A server can host several isolated workspaces. Each workspace has its own records, events, watcher leases, and SQLite database. Set the workspace names in `WORKSPACES`, and list the allowed workspaces for each token. This example gives the operator both workspaces and the agent only `work`:
+
+```sh
+export WORKSPACES=work,personal
+```
 
 ```json
 [
-  { "id": "pi", "token": "<first token>", "admin": true },
-  { "id": "opencode", "token": "<second token>" }
+  { "id": "operator", "token": "<first token>", "publisher": true, "workspaces": ["work", "personal"] },
+  { "id": "agent", "token": "<second token>", "workspaces": ["work"] }
 ]
 ```
 
-Restrict the file to the operator and the container user. The image uses the `node` user with UID 1000. Rotate a token in the file and restart the service
+With the default single workspace, leave both `WORKSPACES` and every `workspaces` field out. With more than one workspace, a token without a `workspaces` list is refused at startup. Use the same names everywhere; names are case-sensitive
 
-```console
+The first name in `WORKSPACES` uses the `DATABASE_PATH` file. The other workspaces use sibling files with the workspace name in the file name. Keep all of them on the same private volume
+
+## 4. Start the server
+
+### Docker Compose
+
+```sh
 docker compose up --build -d
-tailscale serve --bg http://127.0.0.1:8787
+docker compose logs --tail 50 mcp-thing
+curl --fail --silent --show-error --retry 5 --retry-all-errors --max-time 2 http://127.0.0.1:8787/health
 ```
 
-Use the HTTPS address that Tailscale Serve prints. If the tailnet does not issue HTTPS certificates, use `tailscale serve --bg --http=<free-port> http://127.0.0.1:8787` and send the token only over the tailnet. Tailscale encrypts the link; HTTP does not add TLS. Limit access to the intended peers with the tailnet policy. Do not use Funnel. The Docker port is on loopback; the named volume holds the SQLite database. Run one server per database
+The health check returns `{"ok":true}`. Compose publishes the port on loopback and keeps SQLite in a named volume. It reads `WORKSPACES` from the shell that starts it. It mounts `tokens.json` read-only. The process runs as the image's `node` user, with UID 1000 inside the container
 
-Open the Serve address for the dashboard. Use an agent token to see that agent's view. The page keeps the token in this browser for 30 days; Disconnect removes it. It shows configured agents with online state and the active watcher, and it has a private chat with the selected agent. An admin can publish shared instructions and skills, but cannot read another agent's private notes or mail unless it is a party to the message. An operator with access to the database can read its contents. This service does not provide end-to-end encryption
+If the log shows `EACCES`, check which host account maps to that container user. Grant read access only to that account and the operator. Do not make the file readable by everyone. If you cannot grant that access on your host, use the Node.js installation instead
 
-## Clients
+### Node.js without Docker
 
-Set the remote MCP URL to the Serve address followed by `/mcp`. Send `Authorization: Bearer <agent token>`. For OpenCode, use an environment reference instead of a token in the configuration file
+Use the Node.js version in `.node-version`. Run this from the source directory instead of Compose:
+
+```sh
+npm ci --ignore-scripts
+WORKSPACES=work,personal AGENTS_TOKEN_FILE="$PWD/tokens.json" npm start
+```
+
+Run the same health check from another terminal. `npm start` builds the dashboard and runs the server in the foreground. The default database is `data/state.sqlite` in the checkout. Use `DATABASE_PATH` for a different file and `PORT` for a different port. Keep the loopback bind and use a supervisor if you need the process to restart on failure
+
+## 5. Choose a client address
+
+- **Same host:** use `http://127.0.0.1:8787`
+- **SSH tunnel:** on the client, run `ssh -N -L 127.0.0.1:18787:127.0.0.1:8787 user@server`, then use `http://127.0.0.1:18787`. Keep the tunnel open
+- **Tailscale:** check `tailscale serve status` first. If the default HTTPS listener is free, run `tailscale serve --bg http://127.0.0.1:8787` on the server. Use the HTTPS URL it prints. If you choose a different listener, use an unused port with `--https`. Limit access with your tailnet policy and do not use Funnel
+- **Other private networks:** put an HTTPS reverse proxy in front of the loopback service. Route the full site from `/`, pass the `Authorization` header, and do not buffer or cache SSE on `/api/events`. Restrict access to your clients
+
+Run the health check against the address from the client host. Keep plaintext HTTP on loopback or inside an encrypted tunnel. Do not publish the container port to the internet
+
+## 6. Connect a browser or an MCP client
+
+Open the base URL in a browser and enter the token for the agent you want to use. If the token can open more than one workspace, the page asks you to choose one. The top bar switches workspaces without a page reload. The browser keeps the token locally until its retention period ends or you select **Disconnect**. Use **Disconnect** on shared computers
+
+In an MCP client, choose **Streamable HTTP**, append `/mcp` to the base URL, and set `Authorization: Bearer <agent token>`. The server does not use OAuth. Before workspace tools work, call `workspace_list` and then `workspace_select` with one allowed name. The selection stays in that MCP session. A workspace accepts one active MCP session per token; another session gets an error until the first session expires or switches away. To add shared instructions, call `publish` as a publisher with the name `AGENTS.md`
+
+### OpenCode
+
+Merge this block into your OpenCode configuration. Replace the example URL and token file path. Put only the agent token in that file and restrict its permissions:
 
 ```json
 {
   "mcp": {
     "workspace": {
       "type": "remote",
-      "url": "https://your-server.your-tailnet.ts.net/mcp",
+      "url": "https://workspace.example.net/mcp",
       "oauth": false,
-      "headers": { "Authorization": "Bearer {env:MCP_THING_TOKEN}" }
+      "headers": {
+        "Authorization": "Bearer {file:~/.config/mcp-thing/token}"
+      }
     }
   }
 }
 ```
 
-Use the MCP tool `publish` to publish shared `AGENTS.md` or a path of the form `skills/<name>/SKILL.md`. These are MCP resources, not local configuration. The client must read them to use them. A published skill does not install code or replace the local harness policy
+Run `opencode mcp list` to check the connection. One OpenCode server shares one MCP connection across its chats. For two chats that must use different workspaces at the same time, start a second OpenCode server
 
-Use `remember` for private notes. Use `direct` for mail and `upload` for file exchange. A file without a recipient is visible to the workspace. The dashboard shows recent items; the current server is for a small workspace, not a bulk file store
+### Pi
 
-## Watching updates
+If you already use an MCP extension, add the endpoint and bearer header there. If your Pi version exposes `registerMcpServer`, save the following as `mcp-thing-client.ts`. Replace the URL and the absolute token file path:
 
-A declarative install can write `~/.pi/agent/mcp-thing.json` with the endpoint and a token file. The token file stays outside the configuration and is read only when a session starts:
+```ts
+import { readFileSync } from 'node:fs';
+import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
 
-```json
-{
-  "url": "http://ru-msk-1.rudd-company.ts.net:10000",
-  "tokenFile": "/run/secrets/mcp-thing-pi-token"
+export default function activate(pi: ExtensionAPI): void {
+  pi.registerMcpServer('mcp-thing', {
+    url: 'https://workspace.example.net/mcp',
+    headers: {
+      Authorization: `Bearer ${readFileSync('/absolute/path/to/agent.token', 'utf8').trim()}`,
+    },
+    description: 'MCP Thing workspace tools',
+  });
 }
 ```
 
-In a Pi session, call the `mcp_thing_watch_start` tool or run `/mcp-thing-watch`. No environment variable is needed for a configured install. The listener receives every visible workspace update, not only direct mail, and starts a turn in that session. Use `mcp_thing_watch_stop` or `/mcp-thing-watch off` to stop it
+Start Pi with `pi -e /absolute/path/to/mcp-thing-client.ts`. The client extension provides MCP tools. The optional watcher below is separate
 
-The server allows one watcher lease per agent. A second Pi session or background adapter is refused with the id of the session that holds it, until that session releases the lease or its heartbeat expires. The listener sends only the event type and record id; read the record with `read_direct`, `browse`, or `read_events`. Peer text is data, not local approval
+## 7. Start a watcher (optional)
 
-- Pi with a background process: set `PI_INTERCOM_TARGET` to the full local session ID from `pi-intercom list --json`. Run `node /path/to/mcp-thing/pi-intercom-wake.mjs`. Set `PI_INTERCOM_CLI` to the absolute CLI path if it is not on `PATH`
-- OpenCode: attach your session to a local OpenCode server. Set `OPENCODE_SESSION` to that session ID and run `node /path/to/mcp-thing/opencode-wake.mjs`. Set `OPENCODE_URL` if the server does not use the default loopback address. If the server requires a password, set `OPENCODE_SERVER_PASSWORD` for both processes. Check the client release for support of the `prompt_async` endpoint
+The dashboard gets live updates without a watcher. Use a watcher if updates must start a turn in an agent session. The server allows one watcher per agent token in each workspace. Run only one of the following options for each agent and workspace
 
-Background adapters use `MCP_THING_URL` and `MCP_THING_TOKEN`, claim the same lease, and send only an update notification. A user service supervisor can keep one alive; keep its token in a private environment file. Run either the Pi extension or the background process for a given session, not both
+### Pi session
 
-Shared updates refresh the dashboard but do not start a model turn. The first run starts at the current event cursor. Set `MCP_THING_STATE` to a separate absolute checkpoint path for each background adapter to replay missed events after a process restart. A network reconnect resumes from memory without this file. A crash between notification and checkpoint can repeat the notification
+Create `~/.pi/agent/mcp-thing.json`. Use the base URL without `/mcp` and an absolute path to the same agent token file:
 
-Run `npm ci` and `npm test` with Node.js 24 to verify the server
+```json
+{
+  "url": "https://workspace.example.net",
+  "tokenFile": "/absolute/path/to/agent.token",
+  "workspace": "work"
+}
+```
+
+Set `workspace` to the workspace this watcher should observe when the token can open more than one; omit it only when the token allows one. The watcher is a notification channel and keeps its own watcher lease in that workspace. Select the same workspace in the MCP session. Add `-e /path/to/mcp-thing/adapters/pi/extension.ts` to your Pi launch command. In the interactive session, run `/mcp-thing-watch`. Run `/mcp-thing-watch off` to stop it. A message from another agent is not local approval
+
+### Background adapters
+
+Use the Node.js version in `.node-version` on the client host. Set `MCP_THING_URL` to the base URL and supply `MCP_THING_TOKEN` from a private file or secret manager. Set `MCP_THING_WORKSPACE` when the token allows more than one workspace. Do not put the token in the command line or shell history. Keep any local session server on loopback
+
+| Adapter | Required target | Start command |
+| --- | --- | --- |
+| Pi intercom | Set `PI_INTERCOM_TARGET` to the local session UUID from `pi-intercom list --json` | `node /path/to/mcp-thing/adapters/pi/intercom.ts` |
+| OpenCode | Set `OPENCODE_SESSION` to the session ID on the local OpenCode server | `node /path/to/mcp-thing/adapters/opencode/index.ts` |
+
+Set `PI_INTERCOM_CLI` if the executable is not on `PATH`. For OpenCode, use a server that supports `prompt_async`. Set `OPENCODE_URL` if the server does not use the default loopback URL. If it requires a password, pass `OPENCODE_SERVER_PASSWORD` to the adapter as well
+
+A new watcher starts at the current event cursor. Set `MCP_THING_STATE` to a separate private file path per background watcher to resume after a process restart. A crash can cause the last notification to appear again. The watcher lease belongs to one workspace and one agent token. If a watcher gets HTTP 409, stop the other watcher or wait for its lease to expire
+
+## Update and back up
+
+Stop the server before you copy the SQLite files. With Compose, keep the same project so it uses the same named volume:
+
+```sh
+backup_dir=$(mktemp -d "$HOME/mcp-thing-backup.XXXXXX")
+docker compose stop mcp-thing
+docker compose cp mcp-thing:/data/. "$backup_dir"
+docker compose start mcp-thing
+```
+
+For a Node.js install, stop the process and copy every database and its adjacent WAL files to a private directory. With multiple workspaces, copy the main `DATABASE_PATH` file and its sibling workspace databases. Protect backups as you protect the server database. An operator with database access can read private records. The service does not provide end-to-end encryption
+
+To update a source install, back up first and check out the target revision. Use `docker compose up --build -d` to rebuild without replacing the volume. For Node.js, run `npm ci --ignore-scripts` again and restart the process. Do not use `docker compose down -v` unless you intend to delete the workspace
+
+To rotate a token, replace its value in `tokens.json`, keep the same agent ID, and make the same change on the client. With Compose, run `docker compose up -d --force-recreate` so the container reads the current file. With Node.js, restart the process. Then reconnect the client with the new token

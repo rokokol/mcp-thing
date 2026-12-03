@@ -1,0 +1,128 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { test } from 'node:test';
+import { chromium } from 'playwright-core';
+import { createApp } from '../src/server/app.ts';
+import { createClient } from '../src/client/http.ts';
+
+void test('the dashboard filters tasks and exchanges private chat messages in a browser', { timeout: 20_000 }, async (t) => {
+  const alice = 'a'.repeat(48);
+  const bob = 'b'.repeat(48);
+  const app = createApp({ database: ':memory:', agents: [{ id: 'alice', token: alice }, { id: 'bob', token: bob }] });
+  app.listen(0, '127.0.0.1');
+  await once(app, 'listening');
+  t.after(async () => {
+    const closed = once(app, 'close');
+    app.close();
+    app.closeAllConnections();
+    await closed;
+  });
+  const address = app.address();
+  assert.ok(address && typeof address !== 'string');
+  const origin = `http://127.0.0.1:${String(address.port)}`;
+  const client = createClient(origin, alice, 'default');
+  await client.action('task_create', { text: 'Filter needle' });
+  await client.action('task_create', { text: 'Another task' });
+  await createClient(origin, bob, 'default').action('chat_send', { text: 'Other private thread' });
+
+  const executablePath = process.env.CHROMIUM_BIN;
+  const browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : {}) });
+  try {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(5000);
+    const errors: string[] = [];
+    page.on('pageerror', (error) => { errors.push(error.message); });
+    await page.goto(origin);
+    await page.locator('#login [data-theme-toggle]').click();
+    assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
+    await page.reload();
+    assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
+    await page.locator('#login [data-theme-toggle]').click();
+    assert.equal(await page.locator('html').getAttribute('data-theme'), 'light');
+    await page.getByLabel('Agent token').fill(alice);
+    await page.getByRole('button', { name: 'Connect to workspace' }).click();
+    await page.getByText('Another task', { exact: true }).waitFor();
+    await page.getByRole('searchbox').fill('needle');
+    await page.getByText('Another task', { exact: true }).waitFor({ state: 'detached' });
+    await page.getByText('Filter needle', { exact: true }).waitFor();
+
+    await page.getByRole('link', { name: 'Chat', exact: true }).click();
+    await page.getByRole('button', { name: 'Write message' }).click();
+    await page.getByRole('textbox', { name: 'Message' }).fill('Hello from the user');
+    await page.getByRole('button', { name: 'Send message', exact: true }).click();
+    await page.getByText('Hello from the user', { exact: true }).waitFor();
+    await page.getByText('You', { exact: true }).waitFor();
+    await client.action('chat_reply', { text: '<em>Agent reply as plain text</em>' });
+    await page.getByText('<em>Agent reply as plain text</em>', { exact: true }).waitFor();
+    const posts = page.getByRole('list', { name: 'Results' }).getByRole('listitem');
+    assert.match(await posts.first().innerText(), /Hello from the user/);
+    assert.match(await posts.last().innerText(), /Agent reply as plain text/);
+    assert.equal(await page.getByText('Other private thread', { exact: true }).count(), 0);
+    await page.getByRole('button', { name: 'Edit', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Message' }).fill('Corrected by the user');
+    await page.getByRole('button', { name: 'Save changes', exact: true }).click();
+    await page.getByText('Corrected by the user', { exact: true }).waitFor();
+
+    await page.getByRole('link', { name: 'Direct messages', exact: true }).click();
+    assert.equal(await page.getByRole('button', { name: 'Write message' }).isVisible(), false);
+    await page.reload();
+    await page.getByRole('link', { name: 'Chat', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Disconnect' }).click();
+    await page.reload();
+    await page.getByLabel('Agent token').waitFor();
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
+
+void test('the dashboard chooses an allowed workspace and switches without mixing records', { timeout: 20_000 }, async (t) => {
+  const alice = 'a'.repeat(48);
+  const bob = 'b'.repeat(48);
+  const app = createApp({
+    database: ':memory:', workspaces: ['one', 'two'],
+    agents: [
+      { id: 'alice', token: alice, workspaces: ['one', 'two'] },
+      { id: 'bob', token: bob, workspaces: ['one'] },
+    ],
+  });
+  app.listen(0, '127.0.0.1');
+  await once(app, 'listening');
+  t.after(async () => {
+    const closed = once(app, 'close');
+    app.close();
+    app.closeAllConnections();
+    await closed;
+  });
+  const address = app.address();
+  assert.ok(address && typeof address !== 'string');
+  const origin = `http://127.0.0.1:${String(address.port)}`;
+  const client = createClient(origin, alice, 'one');
+  await client.action('task_create', { text: 'Task in one' });
+  await createClient(origin, alice, 'two').action('task_create', { text: 'Task in two' });
+  const executablePath = process.env.CHROMIUM_BIN;
+  const browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : {}) });
+  try {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(5000);
+    const errors: string[] = [];
+    page.on('pageerror', (error) => { errors.push(error.message); });
+    await page.goto(origin);
+    await page.locator('#login [data-theme-toggle]').click();
+    assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
+    await page.reload();
+    assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
+    await page.locator('#login [data-theme-toggle]').click();
+    assert.equal(await page.locator('html').getAttribute('data-theme'), 'light');
+    await page.getByLabel('Agent token').fill(alice);
+    await page.getByRole('button', { name: 'Connect to workspace' }).click();
+    await page.locator('#workspace-dialog').waitFor();
+    assert.deepEqual(await page.locator('#workspace-choice option').evaluateAll((options) => options.map((option) => option.textContent)), ['one', 'two']);
+    await page.locator('#workspace-choice').selectOption('two');
+    await page.getByRole('button', { name: 'Open workspace' }).click();
+    await page.getByText('Task in two', { exact: true }).waitFor();
+    assert.equal(await page.getByText('Task in one', { exact: true }).count(), 0);
+    await page.locator('#workspace-switch').selectOption('one');
+    await page.getByText('Task in one', { exact: true }).waitFor();
+    assert.equal(await page.getByText('Task in two', { exact: true }).count(), 0);
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});

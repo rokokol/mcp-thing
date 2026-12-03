@@ -1,0 +1,317 @@
+import { test, type TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { Store } from '../src/domain/workspace.ts';
+
+const alice = { id: 'alice', publisher: true };
+const bob = { id: 'bob' };
+const carol = { id: 'carol' };
+
+function first<T>(items: readonly T[]): NonNullable<T> {
+  const item = items[0];
+  assert.ok(item);
+  return item;
+}
+
+function database(t: TestContext) {
+  const dir = mkdtempSync(join(tmpdir(), 'mcp-thing-test-'));
+  t.after(() => { rmSync(dir, { recursive: true, force: true }); });
+  return join(dir, 'workspace.sqlite');
+}
+
+void test('only the author sees private memory, even from the publisher view and event stream', () => {
+  const store = new Store(':memory:');
+  store.run(bob, 'remember', { text: 'private' });
+  assert.equal(first(store.run(bob, 'overview').memory).text, 'private');
+  assert.deepEqual(store.run(alice, 'overview').memory, []);
+  assert.deepEqual(store.events(alice, 0), []);
+  assert.equal(first(store.events(bob, 0)).type, 'memory');
+  store.close();
+});
+
+void test('direct mail is visible only to the sender and recipient', () => {
+  const store = new Store(':memory:');
+  store.run(bob, 'direct', { to: 'carol', text: 'hi' });
+  assert.equal(first(store.run(carol, 'overview').messages).from, 'bob');
+  assert.equal(first(store.run(bob, 'overview').messages).to, 'carol');
+  assert.deepEqual(store.run(alice, 'overview').messages, []);
+  assert.deepEqual(store.events(alice, 0), []);
+  store.close();
+});
+
+void test('only the publisher can publish, and stale task updates fail', () => {
+  const store = new Store(':memory:');
+  assert.throws(() => store.run(bob, 'publish', { name: 'AGENTS.md', text: 'policy' }), /forbidden/);
+  store.run(alice, 'publish', { name: 'AGENTS.md', text: 'policy' });
+  assert.equal(store.run(bob, 'read_document', { name: 'AGENTS.md' }).text, 'policy');
+  const task = store.run(bob, 'task_create', { text: 'write' });
+  const claimed = store.run(bob, 'task_claim', { id: task.id }, { session: 'bob-session' });
+  assert.equal(claimed.owner, 'bob');
+  assert.throws(() => store.run(alice, 'task_update', { id: task.id, rev: claimed.rev, status: 'done' }, { session: 'alice-session' }), /owned by bob/);
+  assert.throws(() => store.run(bob, 'task_update', { id: task.id, rev: task.rev, status: 'done' }, { session: 'bob-session' }), /stale/);
+  assert.equal(first(store.run(bob, 'overview').tasks).status, 'doing');
+  store.close();
+});
+
+void test('files shared directly do not enter a third agent’s catalog or event stream', () => {
+  const store = new Store(':memory:');
+  const { id } = store.run(bob, 'upload', { name: 'a.txt', to: 'carol', data: 'YWJj' });
+  assert.equal(store.run(carol, 'download', { id }).data, 'YWJj');
+  assert.throws(() => store.run(alice, 'download', { id }), /not found/);
+  assert.deepEqual(store.run(alice, 'overview').files, []);
+  assert.deepEqual(store.events(alice, 0), []);
+  store.close();
+});
+
+void test('browse searches older tasks without treating literal characters as wildcards', () => {
+  const store = new Store(':memory:');
+  const first = store.run(alice, 'task_create', { text: 'ПРОВЕРКА 100%' });
+  store.run(alice, 'task_create', { text: 'Проверка 100' });
+  for (let n = 0; n < 105; n++) store.run(bob, 'task_create', { text: `Other ${String(n)}` });
+  const match = store.run(bob, 'browse', { section: 'tasks', query: 'проверка 100%' });
+  assert.equal(match.total, 1);
+  const record = match.items[0];
+  assert.ok(record && 'id' in record);
+  assert.equal(record.id, first.id);
+  const page = store.run(bob, 'browse', { section: 'tasks', page: 2, size: 2, active: false });
+  assert.deepEqual(page.items.map((item) => 'text' in item ? item.text : undefined), ['Other 102', 'Other 101']);
+  assert.equal(page.total, 107);
+  const claimed = store.run(alice, 'task_claim', { id: first.id }, { session: 'alice-session' });
+  store.run(alice, 'task_update', { id: first.id, rev: claimed.rev, status: 'done' }, { session: 'alice-session' });
+  assert.equal(store.run(bob, 'browse', { section: 'tasks', status: 'done' }).total, 1);
+  assert.equal(store.run(bob, 'browse', { section: 'tasks', active: true }).total, 106);
+  assert.equal(store.run(bob, 'browse', { section: 'tasks', active: false }).total, 107);
+  assert.throws(() => store.run(bob, 'browse', { section: 'tasks', active: true, status: 'done' }), { status: 400 });
+  assert.equal(store.run(bob, 'browse', { section: 'tasks', page: 999, size: 10 }).page, 11);
+  store.close();
+});
+
+void test('agents report presence only after activity and expire after the ttl', () => {
+  let now = 1_000;
+  const store = new Store(':memory:', ['alice', 'bob'], { now: () => now, presenceTtl: 100 });
+  assert.deepEqual(store.run(alice, 'agents'), [
+    { id: 'alice', online: false, lastSeen: null, watching: null },
+    { id: 'bob', online: false, lastSeen: null, watching: null },
+  ]);
+  store.touch('bob');
+  assert.deepEqual(store.run(alice, 'agents')[1], { id: 'bob', online: true, lastSeen: 1_000, watching: null });
+  now = 1_101;
+  assert.deepEqual(store.run(alice, 'agents')[1], { id: 'bob', online: false, lastSeen: 1_000, watching: null });
+  store.close();
+});
+
+void test('one watcher lease per agent excludes a second session and expires', () => {
+  let now = 1_000;
+  const store = new Store(':memory:', ['alice', 'bob'], { now: () => now, watcherTtl: 100 });
+  assert.deepEqual(store.run(alice, 'watch_claim', { session: 'first' }), { agent: 'alice', session: 'first', expires: 1_100 });
+  assert.equal(first(store.run(alice, 'agents')).watching, 'first');
+  assert.throws(() => store.run(alice, 'watch_claim', { session: 'second' }), /another session/);
+  assert.deepEqual(store.run(alice, 'watch_heartbeat', { session: 'first' }), { agent: 'alice', session: 'first', expires: 1_100 });
+  assert.deepEqual(store.run(alice, 'watch_release', { session: 'second' }), { agent: 'alice', released: false });
+  now = 1_101;
+  assert.throws(() => store.run(alice, 'watch_heartbeat', { session: 'first' }), /lease/);
+  assert.deepEqual(store.run(alice, 'watch_claim', { session: 'second' }), { agent: 'alice', session: 'second', expires: 1_201 });
+  assert.deepEqual(store.run(alice, 'watch_release', { session: 'second' }), { agent: 'alice', released: true });
+  store.close();
+});
+
+void test('a watcher matches only its owner’s records and can be removed', () => {
+  const store = new Store(':memory:', ['alice', 'bob']);
+  const task = store.run(alice, 'task_create', { text: 'shared task' });
+  const watcher = store.run(bob, 'watch_add', { ref: task.id, name: 'task owner' });
+  assert.equal(first(store.run(bob, 'watch_list')).id, watcher.id);
+  const claimed = store.run(alice, 'task_claim', { id: task.id }, { session: 'alice-session' });
+  const doing = store.run(alice, 'task_update', { id: task.id, rev: claimed.rev, status: 'doing' }, { session: 'alice-session' });
+  const bobEvent = store.events(bob, 0).at(-1);
+  assert.ok(bobEvent);
+  assert.equal(bobEvent.type, 'task');
+  assert.deepEqual(bobEvent.watchers, [watcher.id]);
+  assert.deepEqual(store.events(alice, 0).at(-1)?.watchers, []);
+  store.run(bob, 'watch_remove', { id: watcher.id });
+  store.run(alice, 'task_update', { id: task.id, rev: doing.rev, status: 'done' }, { session: 'alice-session' });
+  assert.deepEqual(store.events(bob, 0).at(-1)?.watchers, []);
+  store.close();
+});
+
+void test('only the sender can edit a direct message, and a stale revision is refused', () => {
+  const store = new Store(':memory:', ['alice', 'bob']);
+  const message = store.run(alice, 'direct', { to: 'bob', text: 'first' });
+  const edited = store.run(alice, 'edit_direct', { id: message.id, rev: message.rev, text: 'second' });
+  assert.equal(edited.rev, 2);
+  assert.equal(store.run(bob, 'read_direct', { id: message.id }).text, 'second');
+  const { editedAt } = store.run(bob, 'read_direct', { id: message.id });
+  assert.ok(editedAt && editedAt > 0);
+  assert.throws(() => store.run(bob, 'edit_direct', { id: message.id, rev: message.rev, text: 'third' }), /forbidden/);
+  assert.throws(() => store.run(alice, 'edit_direct', { id: message.id, rev: message.rev, text: 'third' }), /stale/);
+  store.close();
+});
+
+void test('browse filters private records before it returns results or counts', () => {
+  const store = new Store(':memory:');
+  store.run(alice, 'direct', { to: 'bob', text: 'private needle' });
+  store.run(bob, 'remember', { text: 'private needle' });
+  store.run(bob, 'upload', { name: 'secret.txt', to: 'alice', data: 'YWJj' });
+  assert.equal(store.run(bob, 'browse', { section: 'messages', query: 'needle' }).total, 1);
+  assert.equal(store.run(carol, 'browse', { section: 'messages', query: 'needle' }).total, 0);
+  assert.equal(store.run(alice, 'browse', { section: 'memory', query: 'needle' }).total, 0);
+  assert.equal(store.run(carol, 'browse', { section: 'activity', query: 'bob' }).total, 0);
+  assert.equal(store.run(carol, 'browse', { section: 'files', query: 'secret' }).total, 0);
+  const { items } = store.run(alice, 'browse', { section: 'files', query: 'secret' });
+  const item = items[0];
+  assert.ok(item && 'name' in item);
+  assert.equal(item.name, 'secret.txt');
+  assert.equal(Object.hasOwn(item, 'data'), false);
+  assert.equal(store.run(alice, 'browse', { section: 'files', query: 'YWJj' }).total, 0);
+  store.close();
+});
+
+void test('the private chat keeps user and agent labels while staying scoped to one agent', () => {
+  const store = new Store(':memory:', ['alice', 'bob']);
+  const sent = store.run(alice, 'chat_send', { text: 'hello' });
+  const reply = store.run(alice, 'chat_reply', { text: 'hi' });
+  const chat = store.run(alice, 'overview').chat;
+  assert.deepEqual(chat.map(({ from, to, text }) => ({ from, to, text })), [
+    { from: 'alice', to: 'user', text: 'hi' },
+    { from: 'user', to: 'alice', text: 'hello' },
+  ]);
+  assert.deepEqual(store.run(bob, 'overview').chat, []);
+  const edited = store.run(alice, 'edit_chat', { id: sent.id, rev: 1, text: 'hello again' });
+  assert.equal(edited.rev, 2);
+  assert.equal(store.run(alice, 'overview').chat.find(({ id }) => id === sent.id)?.text, 'hello again');
+  assert.throws(() => store.run(alice, 'edit_chat', { id: reply.id, rev: reply.rev, text: 'no' }), /only user/);
+  assert.throws(() => store.run(bob, 'edit_chat', { id: sent.id, rev: edited.rev, text: 'no' }), { status: 404 });
+  assert.throws(() => store.run(alice, 'edit_chat', { id: sent.id, rev: 1, text: 'no' }), { status: 409 });
+  assert.equal(store.run(bob, 'browse', { section: 'chat', query: 'hello' }).total, 0);
+  assert.deepEqual(store.events(bob, 0), []);
+  store.close();
+});
+
+void test('workspace records and replay survive restart; presence and leases do not', (t) => {
+  const path = database(t);
+  const firstProcess = new Store(path, ['alice', 'bob', 'carol']);
+  const task = firstProcess.run(bob, 'task_create', { text: 'Shared task' });
+  const message = firstProcess.run(bob, 'direct', { to: 'carol', text: 'Private message' });
+  firstProcess.run(alice, 'watch_claim', { session: 'old-session' });
+  firstProcess.touch('alice');
+  firstProcess.close();
+
+  const store = new Store(path, ['alice', 'bob', 'carol']);
+  try {
+    assert.deepEqual(store.run(alice, 'watch_status'), { agent: 'alice', session: null, expires: null });
+    assert.equal(first(store.run(alice, 'agents')).online, false);
+    assert.deepEqual(store.events(alice, 0).map(({ ref }) => ref), [task.id]);
+    assert.deepEqual(store.events(carol, 0).map(({ ref }) => ref), [task.id, message.id]);
+    assert.equal(store.run(carol, 'read_direct', { id: message.id }).text, 'Private message');
+    assert.throws(() => store.run(alice, 'read_direct', { id: message.id }), { status: 404 });
+    const claimed = store.run(bob, 'task_claim', { id: task.id }, { session: 'new-session' });
+    assert.equal(store.run(bob, 'task_update', { id: task.id, rev: claimed.rev, status: 'done' }, { session: 'new-session' }).rev, task.rev + 2);
+  } finally { store.close(); }
+});
+
+void test('a rejected event rolls back record creation and revision changes', (t) => {
+  const path = database(t);
+  const store = new Store(path);
+  const control = new DatabaseSync(path);
+  try {
+    const task = store.run(alice, 'task_create', { text: 'Before failure' });
+    const claimed = store.run(bob, 'task_claim', { id: task.id }, { session: 'bob-session' });
+    const { cursor } = store.run(alice, 'watch_head');
+    control.exec(`CREATE TRIGGER reject_event BEFORE INSERT ON events BEGIN
+      SELECT RAISE(ABORT, 'event rejected'); END`);
+    assert.throws(() => store.run(bob, 'task_create', { text: 'Must not appear' }), /event rejected/);
+    assert.throws(() => store.run(bob, 'task_update', { id: task.id, rev: claimed.rev, status: 'done' }, { session: 'bob-session' }), /event rejected/);
+    assert.equal(store.run(alice, 'browse', { section: 'tasks' }).total, 1);
+    assert.deepEqual(store.events(alice, cursor), []);
+    control.exec('DROP TRIGGER reject_event');
+    assert.equal(store.run(bob, 'task_update', { id: task.id, rev: claimed.rev, status: 'done' }, { session: 'bob-session' }).rev, claimed.rev + 1);
+  } finally {
+    control.close();
+    store.close();
+  }
+});
+
+void test('watch filters combine actor, section, normalized content, and status', () => {
+  const store = new Store(':memory:', ['alice', 'bob', 'carol']);
+  try {
+    const matching = store.run(carol, 'watch_add', { actor: 'bob', section: 'tasks', query: 'ＣＡＦÉ', status: 'done' });
+    const skipped = store.run(carol, 'watch_add', { actor: 'alice', section: 'tasks', query: 'café' });
+    store.run(carol, 'watch_add', { section: 'messages' });
+    store.run(carol, 'watch_add', { section: 'activity', query: 'unmatched phrase' });
+    const task = store.run(bob, 'task_create', { text: 'Read Café notes' });
+    assert.deepEqual(store.events(carol, 0).find(({ ref }) => ref === task.id)?.watchers, []);
+    const claimed = store.run(bob, 'task_claim', { id: task.id }, { session: 'bob-session' });
+    store.run(bob, 'task_update', { id: task.id, rev: claimed.rev, status: 'done' }, { session: 'bob-session' });
+    const watchers = store.events(carol, 0).at(-1)?.watchers;
+    assert.deepEqual(watchers, [matching.id]);
+    assert.throws(() => store.run(alice, 'watch_remove', { id: skipped.id }), { status: 404 });
+    assert.deepEqual(store.events(alice, 0).at(-1)?.watchers, []);
+  } finally { store.close(); }
+});
+
+void test('action validation rejects bad filters, recipients, and file payloads', () => {
+  const store = new Store(':memory:', ['alice', 'bob']);
+  try {
+    assert.throws(() => store.run(alice, 'constructor'), { status: 404 });
+    assert.throws(() => store.run(alice, 'upload', { name: 'file.txt', data: '!bad base64!' }), { status: 400 });
+    assert.throws(() => store.run(alice, 'upload', { name: 'file.txt', data: Buffer.alloc(512 * 1024 + 1).toString('base64') }), { status: 413 });
+    assert.throws(() => store.run(alice, 'direct', { to: 'carol', text: 'No route' }), { status: 404 });
+    assert.throws(() => store.run(alice, 'browse', { section: 'files', status: 'done' }), { status: 400 });
+    assert.throws(() => store.run(alice, 'watch_add', { section: 'messages', status: 'done' }), { status: 400 });
+    assert.throws(() => store.run(alice, 'watch_add', {}), { status: 400 });
+    const share = store.run(alice, 'upload', { name: 'file.txt', data: 'YWJj' });
+    assert.equal(store.run(bob, 'download', { id: share.id }).size, 3);
+  } finally { store.close(); }
+});
+
+void test('a task belongs to one MCP session and only that session can close it', () => {
+  const store = new Store(':memory:', ['alice', 'bob']);
+  try {
+    const firstTask = store.run(alice, 'task_create', { text: 'First' });
+    const secondTask = store.run(alice, 'task_create', { text: 'Second' });
+    const claimed = store.run(alice, 'task_claim', { id: firstTask.id }, { session: 'alice-session' });
+    assert.equal(claimed.owner, 'alice');
+    const firstItem = store.run(bob, 'browse', { section: 'tasks', query: 'First', active: false }).items[0];
+    assert.ok(firstItem && 'owner' in firstItem);
+    assert.equal(firstItem.owner, 'alice');
+    assert.throws(() => store.run(alice, 'task_claim', { id: secondTask.id }, { session: 'alice-session' }), /already owns/);
+    assert.throws(() => store.run(bob, 'task_claim', { id: firstTask.id }, { session: 'bob-session' }), /owned by alice/);
+    assert.throws(() => store.run(bob, 'task_update', { id: firstTask.id, rev: claimed.rev, status: 'done' }, { session: 'bob-session' }), /send a direct message/);
+    const closed = store.run(alice, 'task_update', { id: firstTask.id, rev: claimed.rev, status: 'done' }, { session: 'alice-session' });
+    assert.equal(closed.owner, null);
+    const doneItem = store.run(bob, 'browse', { section: 'tasks', query: 'First', active: false }).items[0];
+    assert.ok(doneItem && 'status' in doneItem);
+    assert.equal(doneItem.status, 'done');
+    assert.throws(() => store.run(bob, 'task_claim', { id: firstTask.id }, { session: 'bob-session' }), /closed/);
+    const open = store.run(alice, 'task_claim', { id: secondTask.id }, { session: 'alice-session' });
+    assert.throws(() => store.run(bob, 'task_release', { id: secondTask.id }, { session: 'bob-session' }), /does not own/);
+    assert.deepEqual(store.run(alice, 'task_release', { id: secondTask.id }, { session: 'alice-session' }), { id: secondTask.id, owner: null });
+    const reopened = store.run(alice, 'task_claim', { id: secondTask.id }, { session: 'alice-session' });
+    assert.equal(reopened.owner, 'alice');
+    assert.deepEqual(store.releaseSession('alice-session'), [secondTask.id]);
+    const releasedItem = store.run(bob, 'browse', { section: 'tasks', query: 'Second' }).items[0];
+    assert.ok(releasedItem && 'status' in releasedItem && 'owner' in releasedItem);
+    assert.equal(releasedItem.status, 'todo');
+    assert.equal(releasedItem.owner, null);
+    assert.equal(open.owner, 'alice');
+  } finally { store.close(); }
+});
+
+void test('the owning session appends progress notes that other agents can read', () => {
+  const store = new Store(':memory:', ['alice', 'bob']);
+  try {
+    const task = store.run(alice, 'task_create', { text: 'Investigate the binary' });
+    store.run(alice, 'task_claim', { id: task.id }, { session: 'alice-session' });
+    const note = store.run(alice, 'task_note', { id: task.id, text: 'Found the flag format in strings' }, { session: 'alice-session' });
+    assert.equal(note.note.author, 'alice');
+    assert.throws(() => store.run(bob, 'task_note', { id: task.id, text: 'Wrong author' }, { session: 'bob-session' }), /send a direct message/);
+    const item = store.run(bob, 'browse', { section: 'tasks', query: 'flag format' }).items[0];
+    assert.ok(item && 'notes' in item);
+    assert.deepEqual(item.notes?.map(({ text }) => text) ?? [], ['Found the flag format in strings']);
+    const closed = store.run(alice, 'task_update', { id: task.id, rev: note.rev, status: 'done' }, { session: 'alice-session' });
+    assert.equal(closed.owner, null);
+    assert.throws(() => store.run(alice, 'task_note', { id: task.id, text: 'After close' }, { session: 'alice-session' }), /claim the task first/);
+  } finally { store.close(); }
+});
