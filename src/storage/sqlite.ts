@@ -49,9 +49,10 @@ export class SqliteWorkspace {
       ORDER BY time DESC, rowid DESC LIMIT ?`).all(kind, user, user, limit).map((row) => recordRow.parse(row));
   }
 
-  browse(user: string, { section, query, page = 1, size = 12, status, active }: Input<'browse'>) {
+  browse(user: string, { section, query, page = 1, size = 12, status, active, unread }: Input<'browse'>) {
     if (status && section !== 'tasks') throw new Fault('status requires the tasks section');
     if (active && section !== 'tasks') throw new Fault('active requires the tasks section');
+    if (unread && section !== 'messages') throw new Fault('unread requires the messages section');
     if (status && active) throw new Fault('status and active cannot be combined');
     const openOnly = section === 'tasks' && !status && active !== false;
     const kind = section === 'activity' ? null : recordSections[section];
@@ -61,6 +62,7 @@ export class SqliteWorkspace {
     if (kind) { where.push('kind = ?'); params.push(kind); }
     if (status) { where.push("json_extract(body, '$.status') = ?"); params.push(status); }
     if (openOnly) where.push("json_extract(body, '$.status') != 'done'");
+    if (unread) { where.push('b = ?'); where.push("json_extract(body, '$.readAt') IS NULL"); params.push(user); }
     const needle = fold(query?.trim());
     if (needle) {
       const fields = kind

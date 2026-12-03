@@ -307,5 +307,11 @@ void test('loading an incoming direct message marks it read for the sender and r
     assert.equal(store.run(bob, 'overview').messages[0]?.readAt, read.readAt);
     assert.equal(store.run(carol, 'read_direct', { id: message.id }).readAt, read.readAt);
     assert.equal(store.run(alice, 'browse', { section: 'messages', query: 'review' }).total, 0);
+    const unreadBefore = store.run(bob, 'direct', { to: 'carol', text: 'Unread request' });
+    assert.equal(store.run(carol, 'browse', { section: 'messages', unread: true }).total, 1);
+    assert.equal(store.run(bob, 'browse', { section: 'messages', unread: true }).total, 0);
+    store.run(carol, 'read_direct', { id: unreadBefore.id });
+    assert.equal(store.run(carol, 'browse', { section: 'messages', unread: true }).total, 0);
+    assert.throws(() => store.run(carol, 'browse', { section: 'tasks', unread: true }), { status: 400 });
   } finally { store.close(); }
 });

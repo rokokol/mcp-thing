@@ -20,6 +20,7 @@ export const actions = {
     size: z.number().int().min(1).max(50).optional(),
     status: taskStatus.optional(),
     active: z.boolean().optional(),
+    unread: z.boolean().optional(),
   }],
   read_document: ['Read shared instructions or a published skill', { name: document }],
   publish: ['Publish a new revision of shared instructions or a skill (publisher only)', { name: document, text }],
