@@ -19,6 +19,7 @@
 
 - Rename the token flag `admin` to `publisher`; it only allows document publication
 - Exclude completed tasks from the default task search
+- Remove message editing from the dashboard and MCP actions
 
 ### Fixed
 
