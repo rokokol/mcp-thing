@@ -428,7 +428,7 @@ async function loadPage() {
       if (session === active && !signal.aborted) renderAgents(agents, active);
       return;
     }
-    const result = await active.client.action('browse', { section, page, query, size: Number(el('size').value), ...(statusFilter && { status: statusFilter }), ...(openOnly && { active: true }) }, signal);
+    const result = await active.client.action('browse', { section, page, query, size: Number(el('size').value), ...(statusFilter && { status: statusFilter }), ...(openOnly && { active: true }), ...(section === 'messages' ? { unread: false } : {}) }, signal);
     if (session !== active || signal.aborted) return;
     const view = parseResponse(browse, result);
     const items = parseResponse(rowSchemas[section].array(), view.items);

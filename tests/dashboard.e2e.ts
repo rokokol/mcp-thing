@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import { test } from 'node:test';
 import { chromium } from 'playwright-core';
 import { createApp } from '../src/server/app.ts';
+import { z } from 'zod';
 import { createClient } from '../src/client/http.ts';
 
 void test('the dashboard filters tasks and exchanges private chat messages in a browser', { timeout: 20_000 }, async (t) => {
@@ -24,6 +25,8 @@ void test('the dashboard filters tasks and exchanges private chat messages in a 
   await client.action('task_create', { text: 'Filter needle' });
   await client.action('task_create', { text: 'Another task' });
   await createClient(origin, bob, 'default').action('chat_send', { text: 'Other private thread' });
+  const direct = z.object({ id: z.string() }).parse(await createClient(origin, bob, 'default').action('direct', { to: 'alice', text: 'Read direct message' }));
+  await client.action('read_direct', { id: direct.id });
 
   const executablePath = process.env.CHROMIUM_BIN;
   const browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : {}) });
@@ -64,6 +67,7 @@ void test('the dashboard filters tasks and exchanges private chat messages in a 
     assert.equal(await page.getByRole('button', { name: 'Edit', exact: true }).count(), 0);
 
     await page.getByRole('link', { name: 'Direct messages', exact: true }).click();
+    await page.getByText('Read direct message', { exact: true }).waitFor();
     assert.equal(await page.getByRole('button', { name: 'Write message' }).isVisible(), false);
     await page.reload();
     await page.getByRole('link', { name: 'Chat', exact: true }).waitFor();

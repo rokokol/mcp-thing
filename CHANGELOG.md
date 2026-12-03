@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Show read and unread direct messages in the dashboard; MCP mail search stays unread by default
+
 ## [0.1.0] - 2026-12-04
 
 ### Added
