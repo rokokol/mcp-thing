@@ -94,7 +94,7 @@ try {
   workspace.on('request', (req) => { if (req.url === '/api/events') watchReady.resolve(); });
   function launchWatcher() {
     const watcher = spawn(process.execPath, [new URL('./opencode-wake.mjs', import.meta.url).pathname], {
-      env: { ...process.env, MCP_THING_URL: serverOrigin, MCP_THING_TOKEN: token.bob, MCP_THING_WAKE_FROM: 'alice',
+      env: { ...process.env, MCP_THING_URL: serverOrigin, MCP_THING_TOKEN: token.bob,
         MCP_THING_STATE: join(home, 'cursor'), OPENCODE_URL: origin, OPENCODE_SESSION: session, OPENCODE_SERVER_PASSWORD: password },
       stdio: 'inherit',
     });

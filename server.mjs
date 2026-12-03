@@ -68,6 +68,7 @@ function notify(store, user, res, after) {
     if (events.length === 100) setImmediate(flush);
   }
   const heartbeat = setInterval(() => {
+    store.touch(user.id);
     if (!closed && !paused && !res.write(': heartbeat\n\n')) paused = true;
   }, 15_000);
   heartbeat.unref();
@@ -81,9 +82,12 @@ function notify(store, user, res, after) {
   flush();
 }
 
+const internalActions = new Set(['watch_claim', 'watch_heartbeat', 'watch_release', 'watch_status']);
+
 function mcpServer(store, user) {
   const mcp = new McpServer({ name: 'mcp-thing', version: '0.1.0' });
   for (const [name, [description, shape]] of Object.entries(actions)) {
+    if (internalActions.has(name)) continue;
     mcp.registerTool(name, { description, inputSchema: z.strictObject(shape) }, async (args) => {
       try {
         return { content: [{ type: 'text', text: JSON.stringify(store.run(user, name, args)) }] };
@@ -133,6 +137,7 @@ export function createApp({ database, agents }) {
         throw new Fault('unauthorized', 401);
       }
       const { user } = identity;
+      store.touch(user.id);
       if (url.pathname === '/mcp') {
         const body = req.method === 'POST' ? await readJson(req) : undefined;
         const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });

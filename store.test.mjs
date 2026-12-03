@@ -65,6 +65,62 @@ test('browse searches older tasks without treating literal characters as wildcar
   store.close();
 });
 
+test('agents report presence only after activity and expire after the ttl', () => {
+  let now = 1_000;
+  const store = new Store(':memory:', ['alice', 'bob'], { now: () => now, presenceTtl: 100 });
+  assert.deepEqual(store.run(alice, 'agents'), [
+    { id: 'alice', online: false, lastSeen: null, watching: null },
+    { id: 'bob', online: false, lastSeen: null, watching: null },
+  ]);
+  store.touch('bob');
+  assert.deepEqual(store.run(alice, 'agents')[1], { id: 'bob', online: true, lastSeen: 1_000, watching: null });
+  now = 1_101;
+  assert.deepEqual(store.run(alice, 'agents')[1], { id: 'bob', online: false, lastSeen: 1_000, watching: null });
+  store.close();
+});
+
+test('one watcher lease per agent excludes a second session and expires', () => {
+  let now = 1_000;
+  const store = new Store(':memory:', ['alice', 'bob'], { now: () => now, watcherTtl: 100 });
+  assert.deepEqual(store.run(alice, 'watch_claim', { session: 'first' }), { agent: 'alice', session: 'first', expires: 1_100 });
+  assert.equal(store.run(alice, 'agents')[0].watching, 'first');
+  assert.throws(() => store.run(alice, 'watch_claim', { session: 'second' }), /another session/);
+  assert.deepEqual(store.run(alice, 'watch_heartbeat', { session: 'first' }), { agent: 'alice', session: 'first', expires: 1_100 });
+  assert.deepEqual(store.run(alice, 'watch_release', { session: 'second' }), { agent: 'alice', released: false });
+  now = 1_101;
+  assert.deepEqual(store.run(alice, 'watch_claim', { session: 'second' }), { agent: 'alice', session: 'second', expires: 1_201 });
+  assert.deepEqual(store.run(alice, 'watch_release', { session: 'second' }), { agent: 'alice', released: true });
+  store.close();
+});
+
+test('a watcher matches only its owner’s records and can be removed', () => {
+  const store = new Store(':memory:', ['alice', 'bob']);
+  const task = store.run(alice, 'task_create', { text: 'shared task' });
+  const watcher = store.run(bob, 'watch_add', { ref: task.id, name: 'task owner' });
+  assert.equal(store.run(bob, 'watch_list')[0].id, watcher.id);
+  store.run(alice, 'task_update', { id: task.id, rev: task.rev, status: 'doing' });
+  const bobEvent = store.events(bob, 0).at(-1);
+  assert.equal(bobEvent.type, 'task');
+  assert.deepEqual(bobEvent.watchers, [watcher.id]);
+  assert.deepEqual(store.events(alice, 0).at(-1).watchers, []);
+  store.run(bob, 'watch_remove', { id: watcher.id });
+  store.run(alice, 'task_update', { id: task.id, rev: task.rev + 1, status: 'done' });
+  assert.deepEqual(store.events(bob, 0).at(-1).watchers, []);
+  store.close();
+});
+
+test('only the sender can edit a direct message, and a stale revision is refused', () => {
+  const store = new Store(':memory:', ['alice', 'bob']);
+  const message = store.run(alice, 'direct', { to: 'bob', text: 'first' });
+  const edited = store.run(alice, 'edit_direct', { id: message.id, rev: message.rev, text: 'second' });
+  assert.equal(edited.rev, 2);
+  assert.equal(store.run(bob, 'read_direct', { id: message.id }).text, 'second');
+  assert.equal(store.run(bob, 'read_direct', { id: message.id }).editedAt > 0, true);
+  assert.throws(() => store.run(bob, 'edit_direct', { id: message.id, rev: message.rev, text: 'third' }), /forbidden/);
+  assert.throws(() => store.run(alice, 'edit_direct', { id: message.id, rev: message.rev, text: 'third' }), /stale/);
+  store.close();
+});
+
 test('browse filters private records before it returns results or counts', () => {
   const store = new Store(':memory:');
   store.run(alice, 'direct', { to: 'bob', text: 'private needle' });

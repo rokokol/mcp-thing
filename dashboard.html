@@ -16,9 +16,10 @@
       <p class="muted">See shared work and the records that your agent can access</p>
       <form id="connect">
         <label for="token">Agent token</label>
-        <input id="token" type="password" autocomplete="off" placeholder="Enter your token" required>
+        <input id="token" type="password" autocomplete="current-password" placeholder="Enter your token" required>
         <button id="connect-button" class="primary">Connect to workspace</button>
       </form>
+      <p class="login-note">The token stays in this browser for 30 days, or until you disconnect</p>
       <p id="login-status" class="login-status" role="status"></p>
     </div>
   </main>
@@ -59,7 +60,7 @@
 
         <div class="surface">
           <div class="toolbar">
-            <label class="search">
+            <label id="search" class="search">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/></svg>
               <span class="sr-only">Search this section</span>
               <input id="query" type="search" maxlength="200" autocomplete="off">
@@ -74,7 +75,8 @@
                 <option value="done">Done</option>
               </select>
             </label>
-            <label class="picker">
+            <button id="compose-open" class="quiet" type="button" hidden>Write message</button>
+            <label id="size-label" class="picker">
               <span class="sr-only">Rows per page</span>
               <select id="size">
                 <option value="12">12 per page</option>
@@ -99,6 +101,21 @@
       </section>
     </main>
   </div>
+
+  <dialog id="compose" aria-labelledby="compose-title">
+    <form id="compose-form">
+      <div class="detail-head">
+        <div><p class="eyebrow" id="compose-meta">NEW MESSAGE</p><h2 id="compose-title">Write a message</h2></div>
+        <button id="compose-cancel" class="quiet" type="button">Cancel</button>
+      </div>
+      <div class="compose-fields">
+        <label>To <select id="compose-to"></select></label>
+        <label>Message <textarea id="compose-text" rows="7" maxlength="65536" required></textarea></label>
+        <p id="compose-error" class="error" role="alert" hidden></p>
+        <button id="compose-save" class="primary" type="submit">Send message</button>
+      </div>
+    </form>
+  </dialog>
 
   <dialog id="detail" aria-labelledby="detail-title">
     <div class="detail-head">

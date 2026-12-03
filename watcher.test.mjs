@@ -7,24 +7,21 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { opencodeNotifier } from './opencode-wake.mjs';
 import { piIntercomNotifier } from './pi-intercom-wake.mjs';
-import activatePi, { loadPiWakeSettings } from './pi-wake.ts';
+import activatePi, { loadPiConnection } from './pi-wake.ts';
 import { createApp } from './server.mjs';
 import { watchDirect } from './watcher.mjs';
 
 const sample = { id: 'm1', from: 'alice', to: 'bob', text: 'a peer message' };
 
-test('Pi reads the endpoint and token file from its config, but wakes only when senders are named', (t) => {
+test('Pi reads the endpoint and token file from its config', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'mcp-thing-wake-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const tokenFile = join(dir, 'pi.token');
   const configFile = join(dir, 'mcp-thing.json');
   writeFileSync(tokenFile, 'file-token\n', { mode: 0o600 });
   writeFileSync(configFile, JSON.stringify({ url: 'http://workspace.test', tokenFile }));
-  assert.deepEqual(loadPiWakeSettings({ MCP_THING_CONFIG: configFile }), undefined);
-  assert.deepEqual(loadPiWakeSettings({ MCP_THING_CONFIG: configFile, MCP_THING_WAKE_FROM: 'alice, bob' }), {
-    url: 'http://workspace.test', token: 'file-token', senders: new Set(['alice', 'bob']),
-  });
-  assert.equal(loadPiWakeSettings({ MCP_THING_CONFIG: configFile, MCP_THING_TOKEN: 'override', MCP_THING_WAKE_FROM: 'alice' }).token, 'override');
+  assert.deepEqual(loadPiConnection({ MCP_THING_CONFIG: configFile }), { url: 'http://workspace.test', token: 'file-token' });
+  assert.equal(loadPiConnection({ MCP_THING_CONFIG: configFile, MCP_THING_TOKEN: 'override' }).token, 'override');
 });
 
 test('a background checkpoint resumes after the last accepted notification', async () => {
@@ -47,7 +44,7 @@ test('a background checkpoint resumes after the last accepted notification', asy
       save: (agent, seq) => calls.push({ agent, seq }),
     },
   });
-  assert.deepEqual(calls, [{ id: 'a1', from: 'alice' }, { agent: 'bob', seq: 11 }, { agent: 'bob', seq: 12 }]);
+  assert.deepEqual(calls, [{ kind: 'direct', id: 'a1', from: 'alice' }, { agent: 'bob', seq: 11 }, { agent: 'bob', seq: 12 }]);
 });
 
 test('the external Pi adapter uses only a local UUID and passes no bearer token or peer body', async () => {
@@ -106,7 +103,7 @@ test('the OpenCode adapter targets one loopback session and marks peer text as s
   assert.doesNotMatch(received.body.parts[0].text, /a peer message/);
 });
 
-test('Pi requests a follow-up turn for a permitted direct message', { timeout: 5000 }, async (t) => {
+test('Pi starts an all-events watcher from its command without a sender variable', { timeout: 5000 }, async (t) => {
   const alice = 'a'.repeat(48);
   const bob = 'b'.repeat(48);
   const app = createApp({ database: ':memory:', agents: [{ id: 'alice', token: alice }, { id: 'bob', token: bob }] });
@@ -114,7 +111,7 @@ test('Pi requests a follow-up turn for a permitted direct message', { timeout: 5
   await once(app, 'listening');
   t.after(() => app.close());
   const url = `http://127.0.0.1:${app.address().port}`;
-  const environment = { MCP_THING_URL: url, MCP_THING_TOKEN: bob, MCP_THING_WAKE_FROM: 'alice' };
+  const environment = { MCP_THING_URL: url, MCP_THING_TOKEN: bob };
   const old = Object.fromEntries(Object.keys(environment).map((name) => [name, process.env[name]]));
   Object.assign(process.env, environment);
   t.after(() => {
@@ -124,20 +121,31 @@ test('Pi requests a follow-up turn for a permitted direct message', { timeout: 5
     }
   });
   const hooks = {};
+  let command;
   const message = Promise.withResolvers();
-  activatePi({ on: (name, fn) => { hooks[name] = fn; }, sendMessage: (...args) => message.resolve(args) });
+  activatePi({
+    on: (name, fn) => { hooks[name] = fn; },
+    registerCommand: (_name, definition) => { command = definition; },
+    sendMessage: (...args) => message.resolve(args),
+  });
   t.after(() => hooks.session_shutdown());
   const open = Promise.withResolvers();
   app.on('request', (req) => { if (req.url === '/api/events') open.resolve(); });
-  hooks.session_start({}, { hasUI: true, ui: { notify: (text) => message.reject(new Error(text)) } });
+  await command.handler('', { hasUI: true, ui: { notify: () => {} } });
   await open.promise;
   const response = await fetch(`${url}/api/action`, {
     method: 'POST', headers: { authorization: `Bearer ${alice}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ action: 'direct', args: { to: 'bob', text: 'review' } }),
+    body: JSON.stringify({ action: 'task_create', args: { text: 'review' } }),
   });
   assert.equal(response.status, 200);
   const [entry, options] = await message.promise;
-  assert.equal(entry.customType, 'mcp-thing-direct');
-  assert.match(entry.content, /review/);
+  assert.equal(entry.customType, 'mcp-thing-update');
+  assert.match(entry.content, /Task update/);
+  assert.match(entry.content, /Record ID/);
   assert.deepEqual(options, { triggerTurn: true, deliverAs: 'followUp' });
+  const second = await fetch(`${url}/api/action`, {
+    method: 'POST', headers: { authorization: `Bearer ${bob}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ action: 'watch_claim', args: { session: 'another-session' } }),
+  });
+  assert.equal(second.status, 409);
 });
