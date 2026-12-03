@@ -1,6 +1,7 @@
 {
   "name": "mcp-thing",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "engines": { "node": ">=24" },
   "scripts": { "start": "node server.mjs", "test": "node --test" },
