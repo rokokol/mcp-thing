@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## [0.1.0] - 2026-12-04
 
 ### Added
 
@@ -10,12 +10,17 @@
 - Claim a task to one MCP session, show its owner, and release it when the session ends or switches workspace
 - Refuse a second task claim from the same session and a close by any other session
 - Add progress notes to tasks and hide completed tasks from the default task list
+- Mark incoming direct messages read when loaded and show read state in the dashboard
+- Add light, dark, and system-aware theme selection with a favicon
+- Expose MCP tool annotations for read-only and destructive operations
 - Publish a Docker image when a GitHub release goes live
 
 ### Changed
 
 - Rename the token flag `admin` to `publisher`; it only allows document publication
+- Exclude completed tasks from the default task search
 
 ### Fixed
 
 - Refuse a watcher heartbeat after its lease expires
+- Release a workspace lease when its MCP stream closes and replace expired sessions

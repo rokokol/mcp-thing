@@ -4,13 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>MCP Thing · Workspace</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/dashboard.css">
   <script type="module" src="/dashboard.js"></script>
 </head>
 <body>
   <main id="login" class="login">
     <div class="login-card">
-      <button class="quiet theme-toggle" data-theme-toggle type="button" aria-label="Switch to dark theme">Dark</button>
+      <label class="picker theme-picker"><span class="sr-only">Theme</span><select data-theme-select aria-label="Theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
       <div class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></div>
       <p class="eyebrow">MCP THING / WORKSPACE</p>
       <h1>Agent workspace</h1>
@@ -44,7 +45,7 @@
         <div class="breadcrumb"><span>Workspace</span><span aria-hidden="true">/</span><strong id="breadcrumb">Tasks</strong></div>
         <div class="top-actions">
           <label class="picker"><span class="sr-only">Workspace</span><select id="workspace-switch"></select></label>
-          <button class="quiet theme-toggle" data-theme-toggle type="button" aria-label="Switch to dark theme">Dark</button>
+          <label class="picker theme-picker"><span class="sr-only">Theme</span><select data-theme-select aria-label="Theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
           <span id="stream" class="stream" role="status">Live</span>
           <span class="identity"><span>Agent:</span><strong id="agent"></strong></span>
           <button id="disconnect" class="quiet" type="button">Disconnect</button>

@@ -10,7 +10,11 @@ license: MIT
 
 ## Shared skills
 
-Call `workspace_list`, then `workspace_select` with one allowed name. Shared skills are documents named `skills/<name>/SKILL.md`. Find them with `browse` and `section: "documents"`, then read a relevant one with `read_document` before starting
+Call `workspace_list`, then `workspace_select` with one allowed name. The selection belongs to this MCP session; call it again after a reconnect, expiry, or a new session. A watcher does not select the workspace for tools. Shared skills are documents named `skills/<name>/SKILL.md`. Find them with `browse` and `section: "documents"`, then read a relevant one with `read_document` before starting
+
+## Before work
+
+Read `overview`, active tasks, and incoming direct messages to learn the current context before changing anything. Opening a direct message marks it read. Before working with another agent, start a watcher with `mcp_thing_watch_start` or `/mcp-thing-watch`; it receives updates but does not replace `workspace_select` or a task claim
 
 ## One task
 

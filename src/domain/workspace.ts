@@ -9,10 +9,10 @@ const noteBody = z.object({ text: z.string(), author: z.string(), time: z.number
 const summary = z.object({
   text: z.string().optional(), size: z.number().optional(),
   notes: z.array(noteBody).optional(), notesText: z.string().optional(),
-  editedAt: z.number().optional(), ...actions.watch_add[1],
+  editedAt: z.number().optional(), readAt: z.number().optional(), ...actions.watch_add[1],
 });
 const chatBody = summary.extend({ from: z.string(), to: z.string(), text: z.string() });
-const messageBody = summary.pick({ editedAt: true }).extend({ text: z.string() });
+const messageBody = summary.pick({ editedAt: true, readAt: true }).extend({ text: z.string() });
 const taskBody = summary.extend({ notes: z.array(noteBody).max(100).default([]), notesText: z.string().default('') });
 const watcherBody = z.object({ ...actions.watch_add[1], name: z.string() });
 type Watcher = z.output<typeof watcherBody> & { id: string; time: number };
@@ -129,6 +129,15 @@ export class Store extends EventEmitter<{ change: [] }> {
     if (rows.length === 0) return [];
     const watchers = this.#watchers(user);
     return rows.map((event) => ({ ...event, watchers: this.#matchingWatchers(user, event, watchers) }));
+  }
+
+  #readDirect(user: User, key: string) {
+    const current = this.#lookup(user, 'direct', key);
+    const body = decode(messageBody, current.body);
+    if (current.b !== user.id) return { id: key, rev: current.rev, ...body, from: current.a, to: current.b };
+    const readAt = body.readAt ?? this.#now();
+    if (!body.readAt) this.#put(user, 'direct', key, { ...body, readAt }, current.b, current.rev + 1);
+    return { id: key, rev: body.readAt ? current.rev : current.rev + 1, ...body, readAt, from: current.a, to: current.b };
   }
 
   #lookup(user: User, kind: RecordKind, key: string) {
@@ -255,16 +264,14 @@ export class Store extends EventEmitter<{ change: [] }> {
       if (current.rev !== rev) throw new Fault('stale revision', 409);
       return this.#put(user, 'chat', id, { ...chat, text, editedAt: this.#now() }, user.id, rev + 1, 'user');
     }),
-    read_direct: command(actions.read_direct[1], (user, { id }) => {
-      const { rev, body, a, b } = this.#lookup(user, 'direct', id);
-      return { id, rev, ...decode(messageBody, body), from: a, to: b };
-    }),
+    read_direct: command(actions.read_direct[1], (user, { id }) => this.#readDirect(user, id)),
     edit_direct: command(actions.edit_direct[1], (user, { id, rev, text }) => {
       const current = this.#lookup(user, 'direct', id);
       if (current.a !== user.id) throw new Fault('forbidden', 403);
       if (current.rev !== rev) throw new Fault('stale revision', 409);
       if (!current.b) throw new Fault('message has no recipient');
-      return this.#put(user, 'direct', id, { text, editedAt: this.#now() }, current.b, rev + 1);
+      const body = decode(messageBody, current.body);
+      return this.#put(user, 'direct', id, { ...body, text, editedAt: this.#now() }, current.b, rev + 1);
     }),
     upload: command(actions.upload[1], (user, { name, to, data }) => {
       const recipient = this.#recipient(to);

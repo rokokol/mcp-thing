@@ -34,7 +34,7 @@ function rowSchema<K extends BrowseSection, S extends z.ZodRawShape>(section: K,
 }
 const rowSchemas = {
   tasks: rowSchema('tasks', { ...timed, text: z.string(), from: z.string(), status: z.enum(['todo', 'doing', 'done']), owner: z.string().nullable(), notes: z.array(z.object({ text: z.string(), author: z.string(), time: timestamp })).default([]) }),
-  messages: rowSchema('messages', { ...timed, ...message, to: z.string() }),
+  messages: rowSchema('messages', { ...timed, ...message, to: z.string(), readAt: timestamp.nullable().default(null) }),
   chat: rowSchema('chat', { ...timed, ...message, ...revision.shape }),
   memory: rowSchema('memory', { ...timed, text: z.string() }),
   activity: rowSchema('activity', { ...timed, seq: z.int().positive(), type: z.string(), ref: z.string(), actor: z.string() }),
@@ -71,27 +71,25 @@ function parseResponse<S extends z.ZodType>(schema: S, input: unknown): z.output
 const TOKEN_KEY = 'mcp-thing.token';
 const TOKEN_TTL = 30 * 24 * 60 * 60 * 1000;
 const THEME_KEY = 'mcp-thing.theme';
-type Theme = 'light' | 'dark';
+type ThemePreference = 'system' | 'light' | 'dark';
 const themeMedia = window.matchMedia('(prefers-color-scheme: dark)');
-function storedTheme(): Theme | undefined {
+function storedTheme(): ThemePreference | undefined {
   try {
     const value = localStorage.getItem(THEME_KEY);
-    return value === 'light' || value === 'dark' ? value : undefined;
+    return value === 'system' || value === 'light' || value === 'dark' ? value : undefined;
   } catch { return undefined; }
 }
-function applyTheme(theme: Theme, persist: boolean) {
-  document.documentElement.dataset.theme = theme;
+function applyTheme(theme: ThemePreference, persist: boolean) {
+  const resolved = theme === 'system' ? (themeMedia.matches ? 'dark' : 'light') : theme;
+  document.documentElement.dataset.theme = resolved;
   if (persist) {
     try { localStorage.setItem(THEME_KEY, theme); } catch { /* private browsing may refuse storage */ }
   }
-  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-theme-toggle]')) {
-    button.textContent = theme === 'dark' ? 'Light' : 'Dark';
-    button.setAttribute('aria-label', `Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`);
-  }
+  for (const select of document.querySelectorAll<HTMLSelectElement>('[data-theme-select]')) select.value = theme;
 }
-applyTheme(storedTheme() ?? (themeMedia.matches ? 'dark' : 'light'), false);
-themeMedia.addEventListener('change', (event) => {
-  if (!storedTheme()) applyTheme(event.matches ? 'dark' : 'light', false);
+applyTheme(storedTheme() ?? 'system', false);
+themeMedia.addEventListener('change', () => {
+  if ((storedTheme() ?? 'system') === 'system') applyTheme('system', false);
 });
 function requiredElement<T extends HTMLElement>(id: string, type: new () => T): T {
   const element = document.getElementById(id);
@@ -296,6 +294,11 @@ function rowFor({ data: item, section: key }: BrowseRow, active: Session) {
     if (item.editedAt !== undefined) {
       const badge = node('span', 'badge', 'Edited');
       badge.dataset.status = 'edited';
+      meta.append(badge);
+    }
+    if (item.to === active.agent) {
+      const badge = node('span', 'badge', item.readAt ? 'Read' : 'Unread');
+      badge.dataset.status = item.readAt ? 'online' : 'doing';
       meta.append(badge);
     }
     actions.append(actionButton('Read', () => { showDetail('Direct message', `${item.from} → ${item.to}`, item.text); }));
@@ -614,8 +617,11 @@ el('workspace-dialog').addEventListener('close', () => {
   pendingConnection = undefined;
   el('connect-button').disabled = false;
 });
-for (const button of document.querySelectorAll<HTMLButtonElement>('[data-theme-toggle]')) {
-  button.onclick = () => { applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark', true); };
+for (const select of document.querySelectorAll<HTMLSelectElement>('[data-theme-select]')) {
+  select.onchange = () => {
+    const value = select.value;
+    if (value === 'system' || value === 'light' || value === 'dark') applyTheme(value, true);
+  };
 }
 el('previous').onclick = () => { changePage(-1); };
 el('next').onclick = () => { changePage(1); };

@@ -315,3 +315,18 @@ void test('the owning session appends progress notes that other agents can read'
     assert.throws(() => store.run(alice, 'task_note', { id: task.id, text: 'After close' }, { session: 'alice-session' }), /claim the task first/);
   } finally { store.close(); }
 });
+
+void test('loading an incoming direct message marks it read for the sender and recipient', () => {
+  const store = new Store(':memory:', ['alice', 'bob', 'carol']);
+  try {
+    const message = store.run(bob, 'direct', { to: 'carol', text: 'Please review' });
+    assert.equal(store.run(bob, 'read_direct', { id: message.id }).readAt, undefined);
+    const read = store.run(carol, 'read_direct', { id: message.id });
+    assert.ok(read.readAt && read.readAt > 0);
+    assert.equal(store.run(bob, 'overview').messages[0]?.readAt, read.readAt);
+    const edited = store.run(bob, 'edit_direct', { id: message.id, rev: read.rev, text: 'Please review now' });
+    assert.equal(edited.rev, read.rev + 1);
+    assert.equal(store.run(carol, 'read_direct', { id: message.id }).readAt, read.readAt);
+    assert.equal(store.run(alice, 'browse', { section: 'messages', query: 'review' }).total, 0);
+  } finally { store.close(); }
+});

@@ -92,6 +92,10 @@ export class McpManager {
     if (current && current.expires > now && current.session !== session.id) {
       throw new Fault('workspace is already open in another session', 409);
     }
+    if (current && current.expires <= now && current.session !== session.id) {
+      const stale = this.#sessions.get(current.session);
+      if (stale) this.#remove(stale);
+    }
     const target = { session: session.id, expires: now + this.#ttl };
     this.#leases.set(key, target);
     const previous = session.workspace;
@@ -177,7 +181,9 @@ export class McpManager {
       session.expires = Date.now() + this.#ttl;
       const lease = session.workspace ? this.#leases.get(`${session.workspace}\0${access.user.id}`) : undefined;
       if (lease?.session === session.id) lease.expires = session.expires;
+      if (req.method === 'GET') res.once('close', () => { this.#remove(session); });
       await session.transport?.handleRequest(req, res, body);
+      if (req.method === 'DELETE') this.#remove(session);
       return;
     }
     if (req.method !== 'POST') {

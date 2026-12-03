@@ -15,4 +15,4 @@ await build({
   minify: true,
   logLevel: 'warning',
 });
-await Promise.all(['index.html', 'style.css'].map((name) => cp(new URL(name, source), new URL(name, target))));
+await Promise.all(['index.html', 'style.css', 'favicon.svg'].map((name) => cp(new URL(name, source), new URL(name, target))));

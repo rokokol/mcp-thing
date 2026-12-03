@@ -317,6 +317,7 @@ void test('the public dashboard routes serve the generated asset names', async (
     ['/', 'index.html', 'text/html', '<main>test dashboard</main>'],
     ['/dashboard.js', 'dashboard.js', 'text/javascript', 'export {};'],
     ['/dashboard.css', 'style.css', 'text/css', 'main {}'],
+    ['/favicon.svg', 'favicon.svg', 'image/svg+xml', '<svg/>'],
   ] as const;
   for (const [route, file, type, body] of fixtures) {
     await writeFile(join(assetRoot, file), body);
@@ -363,4 +364,13 @@ void test('SSE replay reaches events after the first page without a new write', 
       last = seq;
     }
   } finally { await reader.close(); }
+});
+
+void test('closing an MCP stream releases the workspace lease', async (t) => {
+  const url = await setup(t);
+  const first = await connectMcp(t, url, 'alice');
+  assert.notEqual((await first.callTool({ name: 'workspace_select', arguments: { workspace } })).isError, true);
+  await first.close();
+  const second = await connectMcp(t, url, 'alice');
+  assert.notEqual((await second.callTool({ name: 'workspace_select', arguments: { workspace } })).isError, true);
 });

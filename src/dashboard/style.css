@@ -130,8 +130,8 @@ svg { display: block; width: 1.15rem; height: 1.15rem; flex: none; }
 .login { min-height: 100dvh; display: grid; place-items: center; padding: 1.1rem; background: radial-gradient(ellipse at 18% 0%, var(--login-glow), transparent 60%), var(--canvas); }
 .login-card { position: relative; width: min(100%, 28rem); padding: clamp(1.3rem, 5vw, 2.45rem); background: var(--paper); border: 1px solid var(--line); border-radius: 1.25rem; box-shadow: var(--shadow); }
 .login-card > .brand-mark { margin-bottom: 1.65rem; }
-.login .theme-toggle { position: absolute; top: 1rem; right: 1rem; }
-.top-actions .theme-toggle { min-width: 4.4rem; }
+.login .theme-picker { position: absolute; top: 1rem; right: 1rem; }
+.top-actions .theme-picker { min-width: 6.2rem; }
 .login h1 { margin: .42rem 0 0; font-size: clamp(1.7rem, 6vw, 2.4rem); letter-spacing: -.05em; }
 .login form { display: grid; gap: .58rem; margin-top: 1.6rem; }
 .login label { font-size: .83rem; font-weight: 650; }

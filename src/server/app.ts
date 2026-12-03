@@ -14,6 +14,7 @@ const assets = new Map<string, readonly [type: string, file: string]>([
   ['/', ['text/html; charset=utf-8', 'index.html']],
   ['/dashboard.js', ['text/javascript; charset=utf-8', 'dashboard.js']],
   ['/dashboard.css', ['text/css; charset=utf-8', 'style.css']],
+  ['/favicon.svg', ['image/svg+xml; charset=utf-8', 'favicon.svg']],
 ] as const);
 
 const actionInput = z.strictObject({ action: z.string(), args: z.record(z.string(), z.unknown()).optional() });
