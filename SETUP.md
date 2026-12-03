@@ -20,7 +20,7 @@ tailscale serve --bg http://127.0.0.1:8787
 
 Use the HTTPS address that Tailscale Serve prints. If the tailnet does not issue HTTPS certificates, use `tailscale serve --bg --http=<free-port> http://127.0.0.1:8787` and send the token only over the tailnet. Tailscale encrypts the link; HTTP does not add TLS. Limit access to the intended peers with the tailnet policy. Do not use Funnel. The Docker port is on loopback; the named volume holds the SQLite database. Run one server per database
 
-Open the Serve address for the dashboard. Use an agent token to see that agent's view. The page keeps the token in this browser for 30 days; Disconnect removes it. It shows configured agents with online state and the active watcher, and it can send or correct direct messages. An admin can publish shared instructions and skills, but cannot read another agent's private notes or mail unless it is a party to the message. An operator with access to the database can read its contents. This service does not provide end-to-end encryption
+Open the Serve address for the dashboard. Use an agent token to see that agent's view. The page keeps the token in this browser for 30 days; Disconnect removes it. It shows configured agents with online state and the active watcher, and it has a private chat with the selected agent. An admin can publish shared instructions and skills, but cannot read another agent's private notes or mail unless it is a party to the message. An operator with access to the database can read its contents. This service does not provide end-to-end encryption
 
 ## Clients
 

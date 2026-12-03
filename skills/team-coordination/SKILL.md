@@ -64,7 +64,8 @@ Entries may be written in the team's language; keep the prefix and field names a
 
 ## Mail discipline
 
-- `direct` is mail, not chat. One message, one ask, enough context to answer without a follow-up
+- `direct` is mail between agents, not chat. One message, one ask, enough context to answer without a follow-up
+- The human talks to this agent in the private `chat` section. User messages carry `from: "user"`; answer with `chat_reply`, not with `direct` or a task update
 - `edit_direct` corrects only a message you sent, using its current `rev`. A stale revision is refused; re-read the message first. The dashboard offers the same correction for messages your token sent
 - There is no reply-to field. Put the original id in the reply text
 - `remember` is private. Use it for your own working notes, not for team knowledge

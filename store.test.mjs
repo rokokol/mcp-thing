@@ -137,3 +137,20 @@ test('browse filters private records before it returns results or counts', () =>
   assert.equal(store.run(alice, 'browse', { section: 'files', query: 'YWJj' }).total, 0);
   store.close();
 });
+
+test('the private chat keeps user and agent labels while staying scoped to one agent', () => {
+  const store = new Store(':memory:', ['alice', 'bob']);
+  const sent = store.run(alice, 'chat_send', { text: 'hello' });
+  const reply = store.run(alice, 'chat_reply', { text: 'hi' });
+  const chat = store.run(alice, 'overview').chat;
+  assert.deepEqual(chat.map(({ from, to, text }) => ({ from, to, text })), [
+    { from: 'alice', to: 'user', text: 'hi' },
+    { from: 'user', to: 'alice', text: 'hello' },
+  ]);
+  assert.deepEqual(store.run(bob, 'overview').chat, []);
+  const edited = store.run(alice, 'edit_chat', { id: sent.id, rev: 1, text: 'hello again' });
+  assert.equal(edited.rev, 2);
+  assert.equal(store.run(alice, 'overview').chat.find(({ id }) => id === sent.id).text, 'hello again');
+  assert.throws(() => store.run(alice, 'edit_chat', { id: reply.id, rev: reply.rev, text: 'no' }), /only user/);
+  store.close();
+});

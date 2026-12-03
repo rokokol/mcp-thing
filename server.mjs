@@ -82,7 +82,7 @@ function notify(store, user, res, after) {
   flush();
 }
 
-const internalActions = new Set(['watch_claim', 'watch_heartbeat', 'watch_release', 'watch_status']);
+const internalActions = new Set(['watch_claim', 'watch_heartbeat', 'watch_release', 'watch_status', 'chat_send', 'edit_chat']);
 
 function mcpServer(store, user) {
   const mcp = new McpServer({ name: 'mcp-thing', version: '0.1.0' });

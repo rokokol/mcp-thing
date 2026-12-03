@@ -9,9 +9,9 @@ const name = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/);
 const document = z.string().regex(/^(?:AGENTS\.md|skills\/[a-z0-9][a-z0-9-]{0,63}\/SKILL\.md)$/);
 const status = z.enum(['todo', 'doing', 'done']);
 const maxFile = 512 * 1024;
-const recordSections = { tasks: 'task', messages: 'direct', memory: 'memory', documents: 'document', files: 'file' };
+const recordSections = { tasks: 'task', messages: 'direct', chat: 'chat', memory: 'memory', documents: 'document', files: 'file' };
 const section = z.enum([...Object.keys(recordSections), 'activity']);
-const eventSections = { task: 'tasks', direct: 'messages', memory: 'memory', document: 'documents', file: 'files' };
+const eventSections = { task: 'tasks', direct: 'messages', chat: 'chat', memory: 'memory', document: 'documents', file: 'files' };
 const presenceTtlMs = 60_000;
 const watcherTtlMs = 90_000;
 const visibility = '(b IS NULL OR a = ? OR b = ?)';
@@ -21,7 +21,7 @@ function recordItem(kind, { body, a, b, ...row }) {
   const parsed = JSON.parse(body);
   if (kind === 'file') delete parsed.data;
   if (kind === 'document') delete parsed.text;
-  return { ...row, ...parsed, from: a, to: b };
+  return kind === 'chat' ? { ...row, ...parsed } : { ...row, ...parsed, from: a, to: b };
 }
 
 export const actions = {
@@ -39,6 +39,9 @@ export const actions = {
   task_update: ['Change the status of a shared task if its revision is current', { id, rev: z.number().int().positive(), status }],
   remember: ['Append a private note to your memory', { text }],
   direct: ['Send text to one agent', { to: name, text }],
+  chat_reply: ['Reply to the user in your private chat', { text }],
+  chat_send: ['Send a message from the user to this agent', { text }],
+  edit_chat: ['Edit a message in the private user-agent chat', { id, rev: z.number().int().positive(), text }],
   read_direct: ['Read one message sent by you or to you', { id }],
   edit_direct: ['Edit a direct message that you sent', { id, rev: z.number().int().positive(), text }],
   upload: ['Share a file with the team or one agent', { name, to: name.optional(), data: z.base64().max(Math.ceil(maxFile / 3) * 4) }],
@@ -169,7 +172,7 @@ export class Store extends EventEmitter {
     if (needle) {
       const fields = activity
         ? "type || ' ' || actor || ' ' || ref"
-        : "id || ' ' || a || ' ' || coalesce(b, '') || ' ' || coalesce(json_extract(body, '$.text'), '') || ' ' || coalesce(json_extract(body, '$.name'), '')";
+        : "id || ' ' || a || ' ' || coalesce(b, '') || ' ' || coalesce(json_extract(body, '$.from'), '') || ' ' || coalesce(json_extract(body, '$.to'), '') || ' ' || coalesce(json_extract(body, '$.text'), '') || ' ' || coalesce(json_extract(body, '$.name'), '')";
       where.push(`instr(search_fold(${fields}), ?) > 0`);
       params.push(needle);
     }
@@ -246,10 +249,13 @@ export class Store extends EventEmitter {
     const row = this.db.prepare(`SELECT rev, body, a, b FROM records WHERE kind = ? AND id = ?
       AND ${visibility}`).get(kind, key, user.id, user.id);
     if (!row) throw new Fault('not found', 404);
-    return { id: key, rev: row.rev, ...JSON.parse(row.body), from: row.a, to: row.b };
+    const parsed = JSON.parse(row.body);
+    return kind === 'chat'
+      ? { id: key, rev: row.rev, ...parsed }
+      : { id: key, rev: row.rev, ...parsed, from: row.a, to: row.b };
   }
 
-  put(user, kind, key, body, to = null, rev = 1) {
+  put(user, kind, key, body, to = null, rev = 1, actor = user.id) {
     const time = Date.now();
     this.db.exec('BEGIN IMMEDIATE');
     try {
@@ -262,7 +268,7 @@ export class Store extends EventEmitter {
         if (result.changes !== 1) throw new Fault('stale revision', 409);
       }
       this.db.prepare('INSERT INTO events (type, ref, actor, a, b, time) VALUES (?, ?, ?, ?, ?, ?)')
-        .run(kind, key, user.id, user.id, to, time);
+        .run(kind, key, actor, user.id, to, time);
       this.db.exec('COMMIT');
     } catch (error) {
       this.db.exec('ROLLBACK');
@@ -308,7 +314,7 @@ export class Store extends EventEmitter {
         return {
           agent: user.id, admin: Boolean(user.admin), cursor: activity[0]?.seq ?? 0, activity,
           documents: this.visible(user, 'document'), tasks: this.visible(user, 'task'),
-          memory: this.visible(user, 'memory'), messages: this.visible(user, 'direct'), files: this.visible(user, 'file'),
+          memory: this.visible(user, 'memory'), messages: this.visible(user, 'direct'), chat: this.visible(user, 'chat'), files: this.visible(user, 'file'),
           watchers: this.watchers(user),
         };
       }
@@ -326,6 +332,14 @@ export class Store extends EventEmitter {
       }
       case 'remember': return this.put(user, 'memory', randomUUID(), input, user.id);
       case 'direct': return this.put(user, 'direct', randomUUID(), { text: input.text }, input.to);
+      case 'chat_send': return this.put(user, 'chat', randomUUID(), { from: 'user', to: user.id, text: input.text }, user.id, 1, 'user');
+      case 'chat_reply': return this.put(user, 'chat', randomUUID(), { from: user.id, to: 'user', text: input.text }, user.id);
+      case 'edit_chat': {
+        const current = this.lookup(user, 'chat', input.id);
+        if (current.from !== 'user') throw new Fault('only user messages are editable here', 403);
+        if (current.rev !== input.rev) throw new Fault('stale revision', 409);
+        return this.put(user, 'chat', input.id, { ...current, text: input.text, editedAt: this.now() }, user.id, input.rev + 1, 'user');
+      }
       case 'read_direct': return this.lookup(user, 'direct', input.id);
       case 'edit_direct': {
         const current = this.lookup(user, 'direct', input.id);

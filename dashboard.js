@@ -2,7 +2,8 @@ import { createClient } from './watcher.mjs';
 
 const sections = {
   tasks: { title: 'Tasks', label: 'SHARED WORK', description: 'Review work, check its status, and find the next task', search: 'Search tasks', empty: 'No task matches this view', path: 'M8 5h12M8 12h12M8 19h12M3 5h1M3 12h1M3 19h1' },
-  messages: { title: 'Direct messages', label: 'INBOX', description: 'Messages that your agent sent or received', search: 'Search messages or agent names', empty: 'No messages to show', path: 'M4 5h16v10H9l-5 4zm4 4h8m-8 3h5' },
+  messages: { title: 'Direct messages', label: 'AGENT MAIL', description: 'Messages that agents exchanged; this view is read-only', search: 'Search messages or agent names', empty: 'No messages to show', path: 'M4 5h16v10H9l-5 4zm4 4h8m-8 3h5' },
+  chat: { title: 'Chat', label: 'WITH YOUR AGENT', description: 'Private conversation between you and this agent', search: 'Search the chat', empty: 'No messages yet', path: 'M4 5h16v9H9l-5 4zm4 4h8m-8 3h5' },
   memory: { title: 'Private memory', label: 'PERSONAL NOTES', description: 'Notes that only this agent can read', search: 'Search notes', empty: 'No notes to show', path: 'M5 4h14v16H5zM9 8h6m-6 4h6m-6 4h4' },
   activity: { title: 'Activity', label: 'EVENT LOG', description: 'Recent changes, with the agent and time for each event', search: 'Search by agent, event, or ID', empty: 'No events to show', path: 'M3 12h5l3-6 3 12 3-6h4' },
   documents: { title: 'Documents', label: 'SHARED REFERENCE', description: 'Workspace instructions and published skills', search: 'Search names or document text', empty: 'No documents to show', path: 'M6 3h8l4 4v14H6zm8 0v5h4M9 12h6m-6 4h6' },
@@ -10,8 +11,8 @@ const sections = {
   agents: { title: 'Agents', label: 'TEAM PRESENCE', description: 'Configured agents, their online state, and the last time each was seen', search: '', empty: 'No agents are configured', path: 'M16 20v-1.5a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4V20M9.5 10.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7M17 11a3 3 0 1 0 0-6M21 20v-1.5a4 4 0 0 0-3-3.87' },
 };
 const states = { todo: 'To do', doing: 'In progress', done: 'Done' };
-const eventNames = { task: 'Task update', direct: 'Direct message', memory: 'Memory note', document: 'Document update', file: 'File shared', watch: 'Watcher update' };
-const relevantSection = { task: 'tasks', direct: 'messages', memory: 'memory', document: 'documents', file: 'files' };
+const eventNames = { task: 'Task update', direct: 'Direct message', chat: 'Chat message', memory: 'Memory note', document: 'Document update', file: 'File shared', watch: 'Watcher update' };
+const relevantSection = { task: 'tasks', direct: 'messages', chat: 'chat', memory: 'memory', document: 'documents', file: 'files' };
 const TOKEN_KEY = 'mcp-thing.token';
 const TOKEN_TTL = 30 * 24 * 60 * 60 * 1000;
 const el = (id) => document.getElementById(id);
@@ -123,7 +124,21 @@ function rowFor(item, active, key) {
   let title;
   let excerpt;
   let footer;
-  if (key === 'tasks') {
+  if (key === 'chat') {
+    const mine = item.from === 'user';
+    row.classList.add('chat-row', mine ? 'is-user' : 'is-agent');
+    main.append(node('p', 'chat-bubble', item.text));
+    if (item.editedAt) {
+      const badge = node('span', 'badge', 'Edited');
+      badge.dataset.status = 'edited';
+      meta.append(badge);
+    }
+    meta.append(node('span', '', mine ? 'You' : item.from), node('span', '', labelDate(item.time)));
+    main.append(meta);
+    if (mine) actions.append(actionButton('Edit', () => openCompose({ mode: 'chat-edit', id: item.id, rev: item.rev, text: item.text })));
+    row.append(mark, main, actions);
+    return row;
+  } else if (key === 'tasks') {
     title = short(item.text);
     const badge = node('span', 'badge', states[item.status] ?? item.status);
     badge.dataset.status = item.status;
@@ -131,8 +146,7 @@ function rowFor(item, active, key) {
     footer = `From ${item.from}`;
     actions.append(actionButton('View', () => showDetail('Task', `${states[item.status]} · ${item.from}`, item.text)));
   } else if (key === 'messages') {
-    const own = item.from === active.agent;
-    title = own ? `To ${item.to}` : `From ${item.from}`;
+    title = item.from === active.agent ? `To ${item.to}` : `From ${item.from}`;
     excerpt = item.text;
     if (item.editedAt) {
       const badge = node('span', 'badge', 'Edited');
@@ -140,7 +154,6 @@ function rowFor(item, active, key) {
       meta.append(badge);
     }
     actions.append(actionButton('Read', () => showDetail('Direct message', `${item.from} → ${item.to}`, item.text)));
-    if (own) actions.append(actionButton('Edit', () => openCompose({ mode: 'edit', id: item.id, rev: item.rev, to: item.to, text: item.text })));
   } else if (key === 'memory') {
     title = short(item.text);
     footer = 'Private note';
@@ -180,7 +193,7 @@ function renderAgents(agents, active) {
     if (agent.watching) meta.append(node('span', 'badge', 'Watching'));
     main.append(node('strong', 'row-title', agent.id), meta);
     const actions = node('div', 'row-actions');
-    if (agent.id !== active.agent) actions.append(actionButton('Message', () => openCompose({ mode: 'new', to: agent.id })));
+    if (agent.id === active.agent) actions.append(actionButton('Chat', () => openCompose({ mode: 'chat' })));
     row.append(mark, main, actions);
     return row;
   });
@@ -210,34 +223,21 @@ function renderPage(view, active, key, filtered) {
   el('next').disabled = view.page >= view.pages;
 }
 
-function openCompose(options) {
+function openCompose(options = {}) {
   const active = session;
   if (!active?.agent) return;
-  return (async () => {
-    let agents = [];
-    try { agents = await active.client.action('agents', {}, active.signal); }
-    catch (error) { setError(error.message); return; }
-    if (session !== active) return;
-    composeState = options.mode === 'edit'
-      ? { mode: 'edit', id: options.id, rev: options.rev }
-      : { mode: 'new' };
-    const select = el('compose-to');
-    select.replaceChildren(...agents.map(({ id }) => {
-      const option = node('option', '', id);
-      option.value = id;
-      return option;
-    }));
-    const target = options.to ?? agents.find(({ id }) => id !== active.agent)?.id;
-    if (target) select.value = target;
-    select.disabled = composeState.mode === 'edit';
-    el('compose-title').textContent = composeState.mode === 'edit' ? 'Edit message' : 'Write a message';
-    el('compose-meta').textContent = composeState.mode === 'edit' ? 'DIRECT MESSAGE / EDIT' : 'DIRECT MESSAGE';
-    el('compose-save').textContent = composeState.mode === 'edit' ? 'Save changes' : 'Send message';
-    el('compose-text').value = options.text ?? '';
-    el('compose-error').hidden = true;
-    el('compose').showModal();
-    el('compose-text').focus();
-  })();
+  composeState = options.mode === 'chat-edit'
+    ? { mode: 'chat-edit', id: options.id, rev: options.rev }
+    : { mode: 'chat' };
+  el('compose-to-label').hidden = true;
+  el('compose-to').disabled = true;
+  el('compose-title').textContent = composeState.mode === 'chat-edit' ? 'Edit message' : `Chat with ${active.agent}`;
+  el('compose-meta').textContent = composeState.mode === 'chat-edit' ? 'PRIVATE CHAT / EDIT' : 'PRIVATE CHAT';
+  el('compose-save').textContent = composeState.mode === 'chat-edit' ? 'Save changes' : 'Send message';
+  el('compose-text').value = options.text ?? '';
+  el('compose-error').hidden = true;
+  el('compose').showModal();
+  el('compose-text').focus();
 }
 
 async function submitCompose(event) {
@@ -245,19 +245,18 @@ async function submitCompose(event) {
   const active = session;
   if (!active?.agent || !composeState) return;
   const text = el('compose-text').value.trim();
-  const to = el('compose-to').value;
   if (!text) { el('compose-error').textContent = 'Write a message first'; el('compose-error').hidden = false; return; }
   el('compose-save').disabled = true;
   try {
-    if (composeState.mode === 'edit') {
-      await active.client.action('edit_direct', { id: composeState.id, rev: composeState.rev, text }, active.signal);
+    if (composeState.mode === 'chat-edit') {
+      await active.client.action('edit_chat', { id: composeState.id, rev: composeState.rev, text }, active.signal);
     } else {
-      await active.client.action('direct', { to, text }, active.signal);
+      await active.client.action('chat_send', { text }, active.signal);
     }
     if (session !== active) return;
     el('compose').close();
-    if (selection.section === 'messages') await loadPage();
-    else await chooseSection('messages');
+    if (selection.section === 'chat') await loadPage();
+    else await chooseSection('chat');
   } catch (error) {
     if (session === active) { el('compose-error').textContent = error.message; el('compose-error').hidden = false; }
   } finally {
@@ -310,7 +309,7 @@ function chooseSection(section) {
   el('query').placeholder = current.search;
   el('search').hidden = section === 'agents';
   el('size-label').hidden = section === 'agents';
-  el('compose-open').hidden = section !== 'messages';
+  el('compose-open').hidden = section !== 'chat';
   el('filter').value = '';
   el('filter-label').hidden = section !== 'tasks';
   el('items').replaceChildren();
@@ -372,7 +371,7 @@ window.addEventListener('hashchange', () => {
 el('detail').addEventListener('close', () => previewRequest?.abort());
 el('compose-cancel').onclick = () => el('compose').close();
 el('compose-form').onsubmit = submitCompose;
-el('compose-open').onclick = () => openCompose({ mode: 'new' });
+el('compose-open').onclick = () => openCompose({ mode: 'chat' });
 el('disconnect').onclick = () => { disconnect(true); el('token').focus(); };
 el('previous').onclick = () => changePage(-1);
 el('next').onclick = () => changePage(1);
