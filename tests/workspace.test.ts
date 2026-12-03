@@ -136,19 +136,6 @@ void test('a watcher matches only its owner’s records and can be removed', () 
   store.close();
 });
 
-void test('only the sender can edit a direct message, and a stale revision is refused', () => {
-  const store = new Store(':memory:', ['alice', 'bob']);
-  const message = store.run(alice, 'direct', { to: 'bob', text: 'first' });
-  const edited = store.run(alice, 'edit_direct', { id: message.id, rev: message.rev, text: 'second' });
-  assert.equal(edited.rev, 2);
-  assert.equal(store.run(bob, 'read_direct', { id: message.id }).text, 'second');
-  const { editedAt } = store.run(bob, 'read_direct', { id: message.id });
-  assert.ok(editedAt && editedAt > 0);
-  assert.throws(() => store.run(bob, 'edit_direct', { id: message.id, rev: message.rev, text: 'third' }), /forbidden/);
-  assert.throws(() => store.run(alice, 'edit_direct', { id: message.id, rev: message.rev, text: 'third' }), /stale/);
-  store.close();
-});
-
 void test('browse filters private records before it returns results or counts', () => {
   const store = new Store(':memory:');
   store.run(alice, 'direct', { to: 'bob', text: 'private needle' });
@@ -170,20 +157,14 @@ void test('browse filters private records before it returns results or counts', 
 
 void test('the private chat keeps user and agent labels while staying scoped to one agent', () => {
   const store = new Store(':memory:', ['alice', 'bob']);
-  const sent = store.run(alice, 'chat_send', { text: 'hello' });
-  const reply = store.run(alice, 'chat_reply', { text: 'hi' });
+  store.run(alice, 'chat_send', { text: 'hello' });
+  store.run(alice, 'chat_reply', { text: 'hi' });
   const chat = store.run(alice, 'overview').chat;
   assert.deepEqual(chat.map(({ from, to, text }) => ({ from, to, text })), [
     { from: 'alice', to: 'user', text: 'hi' },
     { from: 'user', to: 'alice', text: 'hello' },
   ]);
   assert.deepEqual(store.run(bob, 'overview').chat, []);
-  const edited = store.run(alice, 'edit_chat', { id: sent.id, rev: 1, text: 'hello again' });
-  assert.equal(edited.rev, 2);
-  assert.equal(store.run(alice, 'overview').chat.find(({ id }) => id === sent.id)?.text, 'hello again');
-  assert.throws(() => store.run(alice, 'edit_chat', { id: reply.id, rev: reply.rev, text: 'no' }), /only user/);
-  assert.throws(() => store.run(bob, 'edit_chat', { id: sent.id, rev: edited.rev, text: 'no' }), { status: 404 });
-  assert.throws(() => store.run(alice, 'edit_chat', { id: sent.id, rev: 1, text: 'no' }), { status: 409 });
   assert.equal(store.run(bob, 'browse', { section: 'chat', query: 'hello' }).total, 0);
   assert.deepEqual(store.events(bob, 0), []);
   store.close();
@@ -324,8 +305,6 @@ void test('loading an incoming direct message marks it read for the sender and r
     const read = store.run(carol, 'read_direct', { id: message.id });
     assert.ok(read.readAt && read.readAt > 0);
     assert.equal(store.run(bob, 'overview').messages[0]?.readAt, read.readAt);
-    const edited = store.run(bob, 'edit_direct', { id: message.id, rev: read.rev, text: 'Please review now' });
-    assert.equal(edited.rev, read.rev + 1);
     assert.equal(store.run(carol, 'read_direct', { id: message.id }).readAt, read.readAt);
     assert.equal(store.run(alice, 'browse', { section: 'messages', query: 'review' }).total, 0);
   } finally { store.close(); }

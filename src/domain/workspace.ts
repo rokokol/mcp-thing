@@ -257,22 +257,7 @@ export class Store extends EventEmitter<{ change: [] }> {
     direct: command(actions.direct[1], (user, { text, to }) => this.#put(user, 'direct', randomUUID(), { text }, this.#recipient(to))),
     chat_send: command(actions.chat_send[1], (user, { text }) => this.#put(user, 'chat', randomUUID(), { from: 'user', to: user.id, text }, user.id, 1, 'user')),
     chat_reply: command(actions.chat_reply[1], (user, { text }) => this.#put(user, 'chat', randomUUID(), { from: user.id, to: 'user', text }, user.id)),
-    edit_chat: command(actions.edit_chat[1], (user, { id, rev, text }) => {
-      const current = this.#lookup(user, 'chat', id);
-      const chat = decode(chatBody, current.body);
-      if (chat.from !== 'user') throw new Fault('only user messages are editable here', 403);
-      if (current.rev !== rev) throw new Fault('stale revision', 409);
-      return this.#put(user, 'chat', id, { ...chat, text, editedAt: this.#now() }, user.id, rev + 1, 'user');
-    }),
     read_direct: command(actions.read_direct[1], (user, { id }) => this.#readDirect(user, id)),
-    edit_direct: command(actions.edit_direct[1], (user, { id, rev, text }) => {
-      const current = this.#lookup(user, 'direct', id);
-      if (current.a !== user.id) throw new Fault('forbidden', 403);
-      if (current.rev !== rev) throw new Fault('stale revision', 409);
-      if (!current.b) throw new Fault('message has no recipient');
-      const body = decode(messageBody, current.body);
-      return this.#put(user, 'direct', id, { ...body, text, editedAt: this.#now() }, current.b, rev + 1);
-    }),
     upload: command(actions.upload[1], (user, { name, to, data }) => {
       const recipient = this.#recipient(to);
       const size = Buffer.from(data, 'base64').length;

@@ -9,7 +9,7 @@ import type { Store } from '../domain/workspace.ts';
 import type { AgentAccess } from './auth.ts';
 
 const version = readFileSync(new URL('../../VERSION', import.meta.url), 'utf8').trim();
-const internalActions = new Set(['watch_claim', 'watch_heartbeat', 'watch_release', 'watch_status', 'chat_send', 'edit_chat']);
+const internalActions = new Set(['watch_claim', 'watch_heartbeat', 'watch_release', 'watch_status', 'chat_send']);
 
 interface ToolHint {
   readOnlyHint: boolean;
@@ -26,7 +26,7 @@ const toolHints: Record<string, ToolHint> = {
   watch_head: readOnly, read_events: readOnly, workspace_list: readOnly,
   workspace_select: { ...write, idempotentHint: true },
   task_claim: { ...write, idempotentHint: true },
-  task_update: destructive, publish: destructive, edit_chat: destructive, edit_direct: destructive,
+  task_update: destructive, publish: destructive,
 };
 
 const sessionTtlMs = 30 * 60_000;

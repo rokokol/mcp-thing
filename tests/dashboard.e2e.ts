@@ -61,10 +61,7 @@ void test('the dashboard filters tasks and exchanges private chat messages in a 
     assert.match(await posts.first().innerText(), /Hello from the user/);
     assert.match(await posts.last().innerText(), /Agent reply as plain text/);
     assert.equal(await page.getByText('Other private thread', { exact: true }).count(), 0);
-    await page.getByRole('button', { name: 'Edit', exact: true }).click();
-    await page.getByRole('textbox', { name: 'Message' }).fill('Corrected by the user');
-    await page.getByRole('button', { name: 'Save changes', exact: true }).click();
-    await page.getByText('Corrected by the user', { exact: true }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Edit', exact: true }).count(), 0);
 
     await page.getByRole('link', { name: 'Direct messages', exact: true }).click();
     assert.equal(await page.getByRole('button', { name: 'Write message' }).isVisible(), false);

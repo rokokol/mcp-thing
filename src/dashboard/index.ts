@@ -28,7 +28,7 @@ const timestamp = z.int().min(-8.64e15).max(8.64e15);
 const recordId = z.string().min(1);
 const revision = z.object({ id: recordId, rev: z.int().positive() });
 const timed = { time: timestamp };
-const message = { text: z.string(), from: z.string(), editedAt: timestamp.optional() };
+const message = { text: z.string(), from: z.string() };
 function rowSchema<K extends BrowseSection, S extends z.ZodRawShape>(section: K, shape: S) {
   return z.object(shape).transform((data) => ({ section, data }));
 }
@@ -60,7 +60,7 @@ interface Session {
   workspace: string;
   workspaces: readonly string[];
 }
-type ComposeOptions = { mode: 'chat' } | { mode: 'chat-edit'; id: string; rev: number; text: string };
+interface ComposeOptions { mode: 'chat' }
 
 function parseResponse<S extends z.ZodType>(schema: S, input: unknown): z.output<S> {
   const result = z.safeParse(schema, input);
@@ -269,14 +269,8 @@ function rowFor({ data: item, section: key }: BrowseRow, active: Session) {
     const mine = item.from === 'user';
     row.classList.add('chat-row', mine ? 'is-user' : 'is-agent');
     main.append(node('p', 'chat-bubble', item.text));
-    if (item.editedAt !== undefined) {
-      const badge = node('span', 'badge', 'Edited');
-      badge.dataset.status = 'edited';
-      meta.append(badge);
-    }
     meta.append(node('span', '', mine ? 'You' : item.from), node('span', '', labelDate(item.time)));
     main.append(meta);
-    if (mine) actions.append(actionButton('Edit', () => { openCompose({ mode: 'chat-edit', id: item.id, rev: item.rev, text: item.text }); }));
     row.append(mark, main, actions);
     return row;
   } else if (key === 'tasks') {
@@ -291,11 +285,6 @@ function rowFor({ data: item, section: key }: BrowseRow, active: Session) {
   } else if (key === 'messages') {
     title = item.from === active.agent ? `To ${item.to}` : `From ${item.from}`;
     excerpt = item.text;
-    if (item.editedAt !== undefined) {
-      const badge = node('span', 'badge', 'Edited');
-      badge.dataset.status = 'edited';
-      meta.append(badge);
-    }
     if (item.to === active.agent) {
       const badge = node('span', 'badge', item.readAt ? 'Read' : 'Unread');
       badge.dataset.status = item.readAt ? 'online' : 'doing';
@@ -344,7 +333,7 @@ function renderAgents(agents: z.output<typeof agentsStatus>, active: Session) {
     if (agent.watching) meta.append(node('span', 'badge', 'Watching'));
     main.append(node('strong', 'row-title', agent.id), meta);
     const actions = node('div', 'row-actions');
-    if (agent.id === active.agent) actions.append(actionButton('Chat', () => { openCompose({ mode: 'chat' }); }));
+    if (agent.id === active.agent) actions.append(actionButton('Chat', () => { openCompose(); }));
     row.append(mark, main, actions);
     return row;
   });
@@ -375,14 +364,14 @@ function renderPage(view: BrowseView, active: Session, key: BrowseSection, filte
   el('next').disabled = view.page >= view.pages;
 }
 
-function openCompose(options: ComposeOptions) {
+function openCompose() {
   const active = session;
   if (!active?.agent) return;
-  composeState = options;
-  el('compose-title').textContent = options.mode === 'chat-edit' ? 'Edit message' : `Chat with ${active.agent}`;
-  el('compose-meta').textContent = options.mode === 'chat-edit' ? 'PRIVATE CHAT / EDIT' : 'PRIVATE CHAT';
-  el('compose-save').textContent = options.mode === 'chat-edit' ? 'Save changes' : 'Send message';
-  el('compose-text').value = options.mode === 'chat-edit' ? options.text : '';
+  composeState = { mode: 'chat' };
+  el('compose-title').textContent = `Chat with ${active.agent}`;
+  el('compose-meta').textContent = 'PRIVATE CHAT';
+  el('compose-save').textContent = 'Send message';
+  el('compose-text').value = '';
   el('compose-error').hidden = true;
   el('compose').showModal();
   el('compose-text').focus();
@@ -396,10 +385,7 @@ async function submitCompose(event: SubmitEvent) {
   if (!text) { el('compose-error').textContent = 'Write a message first'; el('compose-error').hidden = false; return; }
   el('compose-save').disabled = true;
   try {
-    const result = composeState.mode === 'chat-edit'
-      ? await active.client.action('edit_chat', { id: composeState.id, rev: composeState.rev, text }, active.signal)
-      : await active.client.action('chat_send', { text }, active.signal);
-    parseResponse(revision, result);
+    await active.client.action('chat_send', { text }, active.signal);
     if (session !== active) return;
     el('compose').close();
     if (selection.section === 'chat') await loadPage();
@@ -598,7 +584,7 @@ window.addEventListener('hashchange', () => {
 el('detail').addEventListener('close', () => { previewRequest?.abort(); });
 el('compose-cancel').onclick = () => { el('compose').close(); };
 el('compose-form').onsubmit = (event) => { void submitCompose(event); };
-el('compose-open').onclick = () => { openCompose({ mode: 'chat' }); };
+el('compose-open').onclick = () => { openCompose(); };
 el('disconnect').onclick = () => { disconnect(true); el('token').focus(); };
 el('workspace-switch').onchange = () => {
   const active = session;

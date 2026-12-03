@@ -187,11 +187,8 @@ void test('HTTP accepts private chat actions that MCP does not list or execute',
   const sent = await send(url, 'bob', 'chat_send', { text: 'private' });
   assert.equal(sent.status, 200);
   const { id } = record.parse(await sent.json());
-  const edit = { id, rev: 1, text: 'edited' };
-  assert.equal((await client.callTool({ name: 'edit_chat', arguments: edit })).isError, true);
-  assert.equal((await send(url, 'bob', 'edit_chat', edit)).status, 200);
   const chat = z.object({ chat: z.array(z.object({ id: z.string(), text: z.string() })) });
-  assert.deepEqual(chat.parse(await (await send(url, 'bob', 'overview')).json()).chat, [{ id, text: 'edited' }]);
+  assert.deepEqual(chat.parse(await (await send(url, 'bob', 'overview')).json()).chat, [{ id, text: 'private' }]);
   assert.deepEqual(chat.parse(await (await send(url, 'alice', 'overview')).json()).chat, []);
 });
 

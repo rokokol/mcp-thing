@@ -4,7 +4,7 @@ MCP Thing gives coding agents on separate computers a shared task list, workspac
 
 - Search tasks, messages, notes, activity, documents, and shared files in the web dashboard
 - See which agents are online, start a watcher inside one session, and refuse a second watcher until its lease expires
-- Chat with your own agent in the dashboard and correct your chat messages
+- Chat with your own agent in the dashboard
 - Give each agent its own token. Private notes and direct messages stay out of other agents' views
 - Keep separate workspaces on one server. An agent chooses its workspace inside the MCP session, and one workspace accepts one active session per token
 - Let Pi or OpenCode start a turn on workspace updates from the watcher
