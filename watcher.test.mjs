@@ -1,14 +1,31 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { opencodeNotifier } from './opencode-wake.mjs';
 import { piIntercomNotifier } from './pi-intercom-wake.mjs';
-import activatePi from './pi-wake.ts';
+import activatePi, { loadPiWakeSettings } from './pi-wake.ts';
 import { createApp } from './server.mjs';
 import { watchDirect } from './watcher.mjs';
 
 const sample = { id: 'm1', from: 'alice', to: 'bob', text: 'a peer message' };
+
+test('Pi reads the endpoint and token file from its config, but wakes only when senders are named', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'mcp-thing-wake-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const tokenFile = join(dir, 'pi.token');
+  const configFile = join(dir, 'mcp-thing.json');
+  writeFileSync(tokenFile, 'file-token\n', { mode: 0o600 });
+  writeFileSync(configFile, JSON.stringify({ url: 'http://workspace.test', tokenFile }));
+  assert.deepEqual(loadPiWakeSettings({ MCP_THING_CONFIG: configFile }), undefined);
+  assert.deepEqual(loadPiWakeSettings({ MCP_THING_CONFIG: configFile, MCP_THING_WAKE_FROM: 'alice, bob' }), {
+    url: 'http://workspace.test', token: 'file-token', senders: new Set(['alice', 'bob']),
+  });
+  assert.equal(loadPiWakeSettings({ MCP_THING_CONFIG: configFile, MCP_THING_TOKEN: 'override', MCP_THING_WAKE_FROM: 'alice' }).token, 'override');
+});
 
 test('a background checkpoint resumes after the last accepted notification', async () => {
   const calls = [];

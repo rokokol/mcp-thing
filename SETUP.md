@@ -45,7 +45,16 @@ Use `remember` for private notes. Use `direct` for mail and `upload` for file ex
 
 ## Wake on direct messages
 
-Set `MCP_THING_URL` to the server origin, `MCP_THING_TOKEN` to the token for this agent, and `MCP_THING_WAKE_FROM` to a comma-separated list of agent IDs that can start a turn. Use each token for only one active wake adapter. Configure the receiving agent with limited tool permissions. Peer text is not local approval, even with an allowlisted sender
+A declarative install can write `~/.pi/agent/mcp-thing.json` with the endpoint and a token file. The token file stays outside the configuration and is read only when a session starts:
+
+```json
+{
+  "url": "http://ru-msk-1.rudd-company.ts.net:10000",
+  "tokenFile": "/run/secrets/mcp-thing-pi-token"
+}
+```
+
+Set `MCP_THING_URL`, `MCP_THING_TOKEN`, or `MCP_THING_CONFIG` to override the file. Wake still needs `MCP_THING_WAKE_FROM`, a comma-separated list of agent IDs that can start a turn, so a session listens only when it is launched with that variable. Use each token for only one active wake adapter. Configure the receiving agent with limited tool permissions. Peer text is not local approval, even with an allowlisted sender
 
 - Pi with an extension: start Pi with `-e /path/to/mcp-thing/pi-wake.ts`
 - Pi with a background process: set `PI_INTERCOM_TARGET` to the full local session ID from `pi-intercom list --json`. Run `node /path/to/mcp-thing/pi-intercom-wake.mjs`. Set `PI_INTERCOM_CLI` to the absolute CLI path if it is not on `PATH`. Enable inbound wake in the target Pi session
