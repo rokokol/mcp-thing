@@ -9,9 +9,10 @@ import { z } from 'zod';
 import { actions, Fault, Store } from './store.mjs';
 
 const bodyLimit = 1024 * 1024;
+const bearer = z.string().regex(/^[A-Za-z0-9._~+\/-]{32,256}={0,2}$/);
 const config = z.array(z.strictObject({
   id: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/),
-  token: z.string().regex(/^[A-Za-z0-9._~+\/-]{32,256}={0,2}$/),
+  token: bearer,
   admin: z.boolean().optional(),
 })).min(1);
 const digest = (token) => createHash('sha256').update(token).digest();
@@ -123,8 +124,9 @@ export function createApp({ database, agents }) {
         return;
       }
       if (req.method === 'GET' && url.pathname === '/health') return json(res, 200, { ok: true });
-      const header = /^Bearer ([!-~]{32,258})$/i.exec(req.headers.authorization ?? '');
-      const hash = header && digest(header[1]);
+      const header = /^Bearer (\S{32,258})$/i.exec(req.headers.authorization ?? '');
+      const candidate = bearer.safeParse(header?.[1]);
+      const hash = candidate.success && digest(candidate.data);
       const identity = hash && identities.find(({ hash: expected }) => timingSafeEqual(hash, expected));
       if (!identity) {
         res.setHeader('www-authenticate', 'Bearer');
