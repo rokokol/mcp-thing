@@ -1,0 +1,16 @@
+services:
+  mcp-thing:
+    build: .
+    ports:
+      - "127.0.0.1:8787:8787"
+    environment:
+      AGENTS_TOKEN_FILE: /run/config/tokens.json
+    volumes:
+      - workspace:/data
+      - ./tokens.json:/run/config/tokens.json:ro
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+
+volumes:
+  workspace:

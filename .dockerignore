@@ -1,0 +1,9 @@
+*
+!package.json
+!package-lock.json
+!server.mjs
+!store.mjs
+!watcher.mjs
+!dashboard.html
+!dashboard.js
+!dashboard.css

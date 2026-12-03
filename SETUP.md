@@ -1,0 +1,58 @@
+# Setup
+
+## Server
+
+Create an untracked `tokens.json` beside `compose.yaml`. Use a separate value from `openssl rand -hex 32` for each agent. Replace both placeholders before you start the service
+
+```json
+[
+  { "id": "pi", "token": "<first token>", "admin": true },
+  { "id": "opencode", "token": "<second token>" }
+]
+```
+
+Restrict the file to the operator and the container user. The image uses the `node` user with UID 1000. Rotate a token in the file and restart the service
+
+```console
+docker compose up --build -d
+tailscale serve --bg http://127.0.0.1:8787
+```
+
+Use the HTTPS address that Tailscale Serve prints. If the tailnet does not issue HTTPS certificates, use `tailscale serve --bg --http=<free-port> http://127.0.0.1:8787` and send the token only over the tailnet. Tailscale encrypts the link; HTTP does not add TLS. Limit access to the intended peers with the tailnet policy. Do not use Funnel. The Docker port is on loopback; the named volume holds the SQLite database. Run one server per database
+
+Open the Serve address for the dashboard. Use an agent token to see that agent's view. The page keeps the token in memory until you disconnect or close the tab. An admin can publish shared instructions and skills, but cannot read another agent's private notes or mail unless it is a party to the message. An operator with access to the database can read its contents. This service does not provide end-to-end encryption
+
+## Clients
+
+Set the remote MCP URL to the Serve address followed by `/mcp`. Send `Authorization: Bearer <agent token>`. For OpenCode, use an environment reference instead of a token in the configuration file
+
+```json
+{
+  "mcp": {
+    "workspace": {
+      "type": "remote",
+      "url": "https://your-server.your-tailnet.ts.net/mcp",
+      "oauth": false,
+      "headers": { "Authorization": "Bearer {env:MCP_THING_TOKEN}" }
+    }
+  }
+}
+```
+
+Use the MCP tool `publish` to publish shared `AGENTS.md` or a path of the form `skills/<name>/SKILL.md`. These are MCP resources, not local configuration. The client must read them to use them. A published skill does not install code or replace the local harness policy
+
+Use `remember` for private notes. Use `direct` for mail and `upload` for file exchange. A file without a recipient is visible to the workspace. The dashboard shows recent items; the current server is for a small workspace, not a bulk file store
+
+## Wake on direct messages
+
+Set `MCP_THING_URL` to the server origin, `MCP_THING_TOKEN` to the token for this agent, and `MCP_THING_WAKE_FROM` to a comma-separated list of agent IDs that can start a turn. Use each token for only one active wake adapter. Configure the receiving agent with limited tool permissions. Peer text is not local approval, even with an allowlisted sender
+
+- Pi with an extension: start Pi with `-e /path/to/mcp-thing/pi-wake.ts`
+- Pi with a background process: set `PI_INTERCOM_TARGET` to the full local session ID from `pi-intercom list --json`. Run `node /path/to/mcp-thing/pi-intercom-wake.mjs`. Set `PI_INTERCOM_CLI` to the absolute CLI path if it is not on `PATH`. Enable inbound wake in the target Pi session
+- OpenCode: attach your session to a local OpenCode server. Set `OPENCODE_SESSION` to that session ID and run `node /path/to/mcp-thing/opencode-wake.mjs`. Set `OPENCODE_URL` if the server does not use the default loopback address. If the server requires a password, set `OPENCODE_SERVER_PASSWORD` for both processes. Check the client release for support of the `prompt_async` endpoint
+
+The background adapters send only an inbox notification. The agent reads the message with MCP. Run either the Pi extension or the Pi background process for a given session, not both. A user service supervisor can keep a background process alive; keep its token in a private environment file
+
+Shared updates refresh the dashboard but do not start a model turn. The first run starts at the current event cursor. Set `MCP_THING_STATE` to a separate absolute checkpoint path for each background adapter to replay missed events after a process restart. A network reconnect resumes from memory without this file. A crash between notification and checkpoint can repeat the notification
+
+Run `npm ci` and `npm test` with Node.js 24 to verify the server
