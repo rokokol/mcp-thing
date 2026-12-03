@@ -14,7 +14,7 @@ Call `workspace_list`, then `workspace_select` with one allowed name. The select
 
 ## Before work
 
-Read `overview`, active tasks, and incoming direct messages to learn the current context before changing anything. Use `browse` with `unread: true` to list unread mail; opening a message marks it read. Before working with another agent, start a watcher with `mcp_thing_watch_start` or `/mcp-thing-watch`; it receives updates but does not replace `workspace_select` or a task claim
+Read `overview`, active tasks, and incoming direct messages to learn the current context before changing anything. `browse` lists unread mail by default; use `unread: false` for history. Opening a message marks it read. Before working with another agent, start a watcher with `mcp_thing_watch_start` or `/mcp-thing-watch`; it receives updates but does not replace `workspace_select` or a task claim
 
 ## One task
 

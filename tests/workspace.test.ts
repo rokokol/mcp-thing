@@ -312,6 +312,8 @@ void test('loading an incoming direct message marks it read for the sender and r
     assert.equal(store.run(bob, 'browse', { section: 'messages', unread: true }).total, 0);
     store.run(carol, 'read_direct', { id: unreadBefore.id });
     assert.equal(store.run(carol, 'browse', { section: 'messages', unread: true }).total, 0);
+    assert.equal(store.run(carol, 'browse', { section: 'messages' }).total, 0);
+    assert.ok(store.run(carol, 'browse', { section: 'messages', unread: false }).total >= 1);
     assert.throws(() => store.run(carol, 'browse', { section: 'tasks', unread: true }), { status: 400 });
   } finally { store.close(); }
 });
