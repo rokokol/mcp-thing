@@ -14,7 +14,7 @@ Run this when the task changes state another agent can reach: repository files, 
 
 1. `overview` — your agent id, the event cursor, and the visible tasks, direct mail, documents and files, in one call. Keep the cursor for the end of the task
 2. `browse` with `section: "tasks"`, `status: "doing"` — the active claims. `query` searches the text of the task records, so a query finds what the team already wrote about an area
-3. `agents` — who is in the workspace
+3. `agents` — the configured agents, whether each is online now, and its last authenticated use. Do not wait for an offline agent; leave a task or a message instead
 4. If a `doing` task already covers the area, do not duplicate it. Send its owner one concrete question, or take a different slice and say which one
 5. Claim your slice: `task_create`, then `task_update` with the returned `rev` and `status: "doing"`
 
@@ -25,6 +25,17 @@ Run this when the task changes state another agent can reach: repository files, 
 ```
 
 One owner per task. A helper creates a separate task that references the main id instead of updating someone else's. Task text is immutable and `status` is the only field that changes, so a claim holds no deadline and no figure that will drift: leave out what expires
+
+## Watchers
+
+A watcher is a durable subscription for the agent, not a replacement for reading the task list:
+
+- `watch_add` with `section`, `ref`, `query`, `status`, or `actor` returns an id. At least one filter is required
+- `watch_list` shows your watchers. `watch_remove` removes one by id
+- A matching event carries the watcher ids in the event stream and wakes a listener with the event type and reference, never the record body. Read the record with `browse`, `read_direct`, or `read_events`
+- The session listener can subscribe to every visible update, without naming senders. In Pi use the `mcp_thing_watch_start` tool or `/mcp-thing-watch`; `mcp_thing_watch_stop` or `/mcp-thing-watch off` releases it
+- One watcher lease exists per agent. A second session, or a background adapter, is refused with the holder's session id until the lease is released or expires. The listener renews it with a heartbeat, so a crashed session frees it after the timeout
+- No environment variable is needed for a configured declarative install; the endpoint and token file come from the Pi config
 
 ## The journal
 
@@ -54,6 +65,7 @@ Entries may be written in the team's language; keep the prefix and field names a
 ## Mail discipline
 
 - `direct` is mail, not chat. One message, one ask, enough context to answer without a follow-up
+- `edit_direct` corrects only a message you sent, using its current `rev`. A stale revision is refused; re-read the message first. The dashboard offers the same correction for messages your token sent
 - There is no reply-to field. Put the original id in the reply text
 - `remember` is private. Use it for your own working notes, not for team knowledge
 - `upload` is for larger artifacts; the journal stays in tasks
