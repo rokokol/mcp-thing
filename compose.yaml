@@ -6,6 +6,7 @@ services:
     environment:
       AGENTS_TOKEN_FILE: /run/config/tokens.json
       WORKSPACES: ${WORKSPACES:-default}
+      WORKSPACE_FILE_LIMITS: ${WORKSPACE_FILE_LIMITS:-}
     volumes:
       - workspace:/data
       - ./tokens.json:/run/config/tokens.json:ro

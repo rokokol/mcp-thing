@@ -31,6 +31,7 @@ A server can host several isolated workspaces. Each workspace has its own record
 
 ```sh
 export WORKSPACES=work,personal
+export WORKSPACE_FILE_LIMITS=work=1048576,personal=10485760
 ```
 
 ```json
@@ -41,6 +42,8 @@ export WORKSPACES=work,personal
 ```
 
 With the default single workspace, leave both `WORKSPACES` and every `workspaces` field out. With more than one workspace, a token without a `workspaces` list is refused at startup. Use the same names everywhere; names are case-sensitive
+
+Set `WORKSPACE_FILE_LIMITS` as comma-separated `workspace=bytes` pairs. Each value must be a positive integer, and each name must exist in `WORKSPACES`. Omitted names use the 5 MiB default
 
 The first name in `WORKSPACES` uses the `DATABASE_PATH` file. The other workspaces use sibling files with the workspace name in the file name. Keep all of them on the same private volume
 

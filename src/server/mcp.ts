@@ -4,7 +4,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { z } from 'zod';
-import { actions, Fault, type User } from '../domain/actions.ts';
+import { actions, defaultMaxFileSize, Fault, maxFileBase64, type User } from '../domain/actions.ts';
 import type { Store } from '../domain/workspace.ts';
 import type { AgentAccess } from './auth.ts';
 
@@ -21,7 +21,7 @@ const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: t
 const write = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } as const;
 const destructive = { ...write, destructiveHint: true } as const;
 const toolHints: Record<string, ToolHint> = {
-  overview: readOnly, browse: readOnly, read_document: readOnly, read_direct: readOnly,
+  overview: readOnly, browse: readOnly, read_document: readOnly, read_task: readOnly, read_direct: readOnly,
   download: readOnly, agents: readOnly, watch_list: readOnly, watch_status: readOnly,
   watch_head: readOnly, read_events: readOnly, workspace_list: readOnly,
   workspace_select: { ...write, idempotentHint: true },
@@ -43,7 +43,7 @@ interface Session {
 
 interface Lease { session: string; expires: number }
 
-export interface McpOptions { sessionTtl?: number }
+export interface McpOptions { sessionTtl?: number; maxFileSize?: number }
 type Stores = ReadonlyMap<string, Store>;
 
 export class McpManager {
@@ -51,11 +51,13 @@ export class McpManager {
   readonly #sessions = new Map<string, Session>();
   readonly #leases = new Map<string, Lease>();
   readonly #ttl: number;
+  readonly #maxFileSize: number;
   readonly #timer: NodeJS.Timeout;
 
-  constructor(stores: Stores, { sessionTtl = sessionTtlMs }: McpOptions = {}) {
+  constructor(stores: Stores, { sessionTtl = sessionTtlMs, maxFileSize = defaultMaxFileSize }: McpOptions = {}) {
     this.#stores = stores;
     this.#ttl = sessionTtl;
+    this.#maxFileSize = maxFileSize;
     this.#timer = setInterval(() => { this.expire(); }, Math.min(60_000, sessionTtl));
     this.#timer.unref();
   }
@@ -128,7 +130,8 @@ export class McpManager {
     });
     for (const [name, [description, shape]] of Object.entries(actions)) {
       if (internalActions.has(name)) continue;
-      server.registerTool(name, { description, inputSchema: z.strictObject(shape), annotations: toolHints[name] ?? write }, (args) => {
+      const inputShape = name === 'upload' ? { ...shape, data: z.base64().max(maxFileBase64(this.#maxFileSize)) } : shape;
+      server.registerTool(name, { description, inputSchema: z.strictObject(inputShape), annotations: toolHints[name] ?? write }, (args) => {
         const store = this.#store(session);
         if (!store) return { isError: true, content: [{ type: 'text', text: 'Call workspace_select before this tool' }] };
         try {

@@ -1,14 +1,14 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { Fault } from '../domain/actions.ts';
+import { defaultMaxFileSize, Fault, maxFileBase64 } from '../domain/actions.ts';
 
-const bodyLimit = 1024 * 1024;
+const defaultBodyLimit = maxFileBase64(defaultMaxFileSize) + 1024;
 
 export function json(res: ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
   res.end(JSON.stringify(body));
 }
 
-export async function readJson(req: IncomingMessage): Promise<unknown> {
+export async function readJson(req: IncomingMessage, bodyLimit = defaultBodyLimit): Promise<unknown> {
   if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] ?? '')) {
     throw new Fault('expected application/json', 415);
   }

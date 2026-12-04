@@ -10,6 +10,8 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { z } from 'zod';
 import { createApp } from '../src/server/app.ts';
 import { databaseFor } from '../src/server/database.ts';
+import { defaultMaxFileSize, maxFileBase64 } from '../src/domain/actions.ts';
+import { parseWorkspaceFileLimits } from '../src/server/config.ts';
 
 const tokens = { alice: 'a'.repeat(48), bob: 'b'.repeat(48), carol: 'c'.repeat(48) };
 type Agent = keyof typeof tokens;
@@ -125,6 +127,8 @@ void test('workspace configuration rejects every ambiguous token roster', () => 
   assert.throws(() => createApp({ ...base, workspaces: [] }), /At least one workspace/);
   assert.throws(() => createApp({ ...base, workspaces: ['one', 'one'] }), /unique/);
   assert.throws(() => createApp({ ...base, workspaces: ['one', 'two'] }), /workspaces list/);
+  assert.throws(() => createApp({ ...base, workspaceFileLimits: { missing: 1024 } }), /unknown workspace/);
+  assert.throws(() => createApp({ ...base, workspaceFileLimits: { default: 0 } }), /positive safe integer/);
   assert.throws(() => createApp({ ...base, workspaces: ['one'], agents: [{ id: 'alice', token, workspaces: ['two'] }] }), /unknown workspace/);
   assert.throws(() => createApp({ ...base, workspaces: ['one'], agents: [{ id: 'alice', token, workspaces: ['one', 'one'] }] }), /duplicate/);
   assert.equal(databaseFor(':memory:', 'two', 'one'), ':memory:');
@@ -166,13 +170,57 @@ void test('HTTP rejects malformed JSON, invalid actions, and oversized payloads'
     ['application/json; charset=utf-8', '{', 400],
     ['application/json', '{"action":"overview","args":[]}', 400],
     ['application/json', '{"action":"overview","extra":true}', 400],
-    ['application/json', ' '.repeat(1024 * 1024 + 1), 413],
+    ['application/json', ' '.repeat(maxFileBase64(defaultMaxFileSize) + 1025), 413],
   ] as const) {
     const result = await fetch(`${url}/api/action`, { method: 'POST', headers: { ...headers('bob'), 'content-type': type }, body });
     assert.equal(result.status, status);
     assert.match(result.headers.get('content-type') ?? '', /^application\/json\b/);
     assert.ok(z.object({ error: z.string().min(1) }).safeParse(await result.json()).success);
   }
+});
+
+void test('HTTP accepts an upload at the configured default file limit', async (t) => {
+  const url = await setup(t);
+  const data = Buffer.alloc(defaultMaxFileSize).toString('base64');
+  const uploaded = await send(url, 'bob', 'upload', { name: 'large.bin', data });
+  assert.equal(uploaded.status, 200);
+  const { id } = record.parse(await uploaded.json());
+  const downloaded = await send(url, 'bob', 'download', { id });
+  assert.equal(downloaded.status, 200);
+  assert.equal(z.object({ size: z.number() }).parse(await downloaded.json()).size, defaultMaxFileSize);
+});
+
+void test('workspace file limits apply independently to uploads', async (t) => {
+  const app = createApp({
+    database: ':memory:', workspaces: ['small', 'large'], workspaceFileLimits: { small: 2, large: 3 },
+    agents: [{ id: 'alice', token: tokens.alice, workspaces: ['small', 'large'] }],
+  });
+  app.listen(0, '127.0.0.1');
+  t.after(() => { app.close(); app.closeAllConnections(); });
+  await once(app, 'listening');
+  const address = app.address();
+  assert.ok(address && typeof address !== 'string');
+  const upload = (workspace: string) => fetch(`http://127.0.0.1:${String(address.port)}/api/action`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${tokens.alice}`, 'content-type': 'application/json', 'x-mcp-thing-workspace': workspace },
+    body: JSON.stringify({ action: 'upload', args: { name: 'three.bin', data: Buffer.alloc(3).toString('base64') } }),
+  });
+  assert.equal((await upload('small')).status, 413);
+  assert.equal((await upload('large')).status, 200);
+  const client = await connectMcp(t, `http://127.0.0.1:${String(address.port)}`, 'alice');
+  const uploadTool = (await client.listTools()).tools.find(({ name }) => name === 'upload');
+  assert.ok(uploadTool);
+  assert.match(JSON.stringify(uploadTool.inputSchema), /"maxLength":4/);
+});
+
+void test('workspace file limit settings parse workspace names and byte counts', () => {
+  assert.deepEqual(parseWorkspaceFileLimits(undefined), {});
+  assert.deepEqual(parseWorkspaceFileLimits('small=1048576,large=10485760'), { small: 1048576, large: 10485760 });
+  assert.throws(() => parseWorkspaceFileLimits('small=0'), /positive integer/);
+  assert.throws(() => parseWorkspaceFileLimits('small=not-a-number'), /workspace=size/);
+  assert.throws(() => parseWorkspaceFileLimits('invalid id=1024'), /workspace=size/);
+  assert.throws(() => parseWorkspaceFileLimits('small=9007199254740992'), /positive integer/);
+  assert.throws(() => parseWorkspaceFileLimits('small=1,small=2'), /duplicate/);
 });
 
 void test('HTTP accepts private chat actions that MCP does not list or execute', async (t) => {
@@ -332,7 +380,7 @@ void test('the JSON byte limit also applies to an upload without a content lengt
   const url = await setup(t);
   const body = new ReadableStream<Uint8Array>({
     start(stream) {
-      for (let i = 0; i < 17; i++) stream.enqueue(new Uint8Array(64 * 1024));
+      stream.enqueue(new Uint8Array(maxFileBase64(defaultMaxFileSize) + 1025));
       stream.close();
     },
   });

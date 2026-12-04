@@ -34,7 +34,7 @@ function rowSchema<K extends BrowseSection, S extends z.ZodRawShape>(section: K,
   return z.object(shape).transform((data) => ({ section, data }));
 }
 const rowSchemas = {
-  tasks: rowSchema('tasks', { ...timed, text: z.string(), from: z.string(), status: z.enum(['todo', 'doing', 'done']), owner: z.string().nullable(), notes: z.array(z.object({ text: z.string(), author: z.string(), time: timestamp })).default([]) }),
+  tasks: rowSchema('tasks', { ...timed, id: recordId, text: z.string(), from: z.string(), status: z.enum(['todo', 'doing', 'done']), owner: z.string().nullable(), notesCount: z.int().nonnegative() }),
   messages: rowSchema('messages', { ...timed, id: recordId, ...message, to: z.string(), readAt: timestamp.nullable().default(null) }),
   chat: rowSchema('chat', { ...timed, ...message, ...revision.shape }),
   memory: rowSchema('memory', { ...timed, text: z.string() }),
@@ -45,6 +45,9 @@ const rowSchemas = {
 const browse = z.object({ items: z.array(z.unknown()), page: z.int().positive(), size: z.int().positive(), pages: z.int().positive(), total: z.int().nonnegative() });
 const agentsStatus = z.array(z.object({ id: recordId, online: z.boolean(), lastSeen: timestamp.nullable(), watching: z.string().nullable() }));
 const documentBody = z.object({ text: z.string() });
+const taskBody = z.object({
+  text: z.string(), notes: z.array(z.object({ text: z.string(), author: z.string(), time: timestamp })),
+});
 const downloadBody = z.object({ data: z.base64() });
 const watchHead = z.object({ agent: recordId, cursor: z.int().nonnegative() });
 const storedCredential = z.object({ token: z.string().min(1), expires: z.number() });
@@ -242,6 +245,21 @@ async function viewDirect(item: RowData<'messages'>, active: Session) {
   }
 }
 
+async function viewTask(item: RowData<'tasks'>, active: Session) {
+  previewRequest?.abort();
+  previewRequest = new AbortController();
+  const { signal } = previewRequest;
+  showDetail('Task', `${states[item.status]} · ${item.from}`, 'Loading task');
+  try {
+    const result = parseResponse(taskBody, await active.client.action('read_task', { id: item.id }, signal));
+    const notes = result.notes.map((note) => `[${labelDate(note.time)} · ${note.author}]\n${note.text}`).join('\n\n');
+    const body = notes ? `${result.text}\n\n${notes}` : result.text;
+    if (!signal.aborted && el('detail').open && session === active) el('detail-body').textContent = body;
+  } catch (error) {
+    if (!signal.aborted && el('detail').open && session === active) el('detail-body').textContent = errorMessage(error);
+  }
+}
+
 async function viewDocument(item: RowData<'documents'>, active: Session) {
   previewRequest?.abort();
   previewRequest = new AbortController();
@@ -291,9 +309,9 @@ function rowFor({ data: item, section: key }: BrowseRow, active: Session) {
     badge.dataset.status = item.status;
     meta.append(badge);
     if (item.owner) meta.append(node('span', 'badge', `Owner ${item.owner}`));
-    if (item.notes.length > 0) meta.append(node('span', 'badge', `Notes ${String(item.notes.length)}`));
+    if (item.notesCount > 0) meta.append(node('span', 'badge', `Notes ${String(item.notesCount)}`));
     footer = `From ${item.from}`;
-    actions.append(actionButton('View', () => { showDetail('Task', `${states[item.status]} · ${item.from}`, item.text); }));
+    actions.append(actionButton('View', () => { void viewTask(item, active); }));
   } else if (key === 'messages') {
     title = item.from === active.agent ? `To ${item.to}` : `From ${item.from}`;
     excerpt = item.text;

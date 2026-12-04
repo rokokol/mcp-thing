@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { Store } from '../src/domain/workspace.ts';
+import { defaultMaxFileSize } from '../src/domain/actions.ts';
 
 const alice = { id: 'alice', publisher: true };
 const bob = { id: 'bob' };
@@ -86,6 +87,31 @@ void test('browse searches older tasks without treating literal characters as wi
   assert.equal(store.run(bob, 'browse', { section: 'tasks', active: false }).total, 107);
   assert.throws(() => store.run(bob, 'browse', { section: 'tasks', active: true, status: 'done' }), { status: 400 });
   assert.equal(store.run(bob, 'browse', { section: 'tasks', page: 999, size: 10 }).page, 11);
+  store.close();
+});
+
+void test('task search returns a short summary and read_task returns the full record', () => {
+  const store = new Store(':memory:');
+  const fullText = `A task title ${'x'.repeat(160)}`;
+  const created = store.run(alice, 'task_create', { text: fullText });
+  const claimed = store.run(alice, 'task_claim', { id: created.id }, { session: 'alice-session' });
+  store.run(alice, 'task_note', { id: created.id, text: `Needle ${'detail '.repeat(20)}` }, { session: 'alice-session' });
+
+  const result = store.run(bob, 'browse', { section: 'tasks', query: 'needle' });
+  const summary = result.items.find((item) => 'notesCount' in item && item.id === created.id);
+  assert.ok(summary && 'text' in summary && 'notesCount' in summary);
+  assert.equal(summary.text.length, 130);
+  assert.equal(summary.notesCount, 1);
+  assert.equal('notes' in summary, false);
+  assert.equal('notesText' in summary, false);
+
+  const task = store.run(bob, 'read_task', { id: created.id });
+  assert.ok('text' in task && 'notes' in task && 'from' in task && 'owner' in task && 'rev' in task);
+  assert.equal(task.text, fullText);
+  assert.deepEqual(task.notes.map((note) => note.text), [`Needle ${'detail '.repeat(20)}`]);
+  assert.equal(task.from, 'alice');
+  assert.equal(task.owner, 'alice');
+  assert.equal(task.rev, claimed.rev + 1);
   store.close();
 });
 
@@ -235,9 +261,10 @@ void test('watch filters combine actor, section, normalized content, and status'
 void test('action validation rejects bad filters, recipients, and file payloads', () => {
   const store = new Store(':memory:', ['alice', 'bob']);
   try {
+    assert.equal(defaultMaxFileSize, 5 * 1024 * 1024);
     assert.throws(() => store.run(alice, 'constructor'), { status: 404 });
     assert.throws(() => store.run(alice, 'upload', { name: 'file.txt', data: '!bad base64!' }), { status: 400 });
-    assert.throws(() => store.run(alice, 'upload', { name: 'file.txt', data: Buffer.alloc(512 * 1024 + 1).toString('base64') }), { status: 413 });
+    assert.throws(() => store.run(alice, 'upload', { name: 'file.txt', data: Buffer.alloc(defaultMaxFileSize + 1).toString('base64') }), { status: 413 });
     assert.throws(() => store.run(alice, 'direct', { to: 'carol', text: 'No route' }), { status: 404 });
     assert.throws(() => store.run(alice, 'browse', { section: 'files', status: 'done' }), { status: 400 });
     assert.throws(() => store.run(alice, 'watch_add', { section: 'messages', status: 'done' }), { status: 400 });
@@ -288,9 +315,8 @@ void test('the owning session appends progress notes that other agents can read'
     const note = store.run(alice, 'task_note', { id: task.id, text: 'Found the flag format in strings' }, { session: 'alice-session' });
     assert.equal(note.note.author, 'alice');
     assert.throws(() => store.run(bob, 'task_note', { id: task.id, text: 'Wrong author' }, { session: 'bob-session' }), /send a direct message/);
-    const item = store.run(bob, 'browse', { section: 'tasks', query: 'flag format' }).items[0];
-    assert.ok(item && 'notes' in item);
-    assert.deepEqual(item.notes?.map(({ text }) => text) ?? [], ['Found the flag format in strings']);
+    const item = store.run(bob, 'read_task', { id: task.id });
+    assert.deepEqual(item.notes.map(({ text }) => text), ['Found the flag format in strings']);
     const closed = store.run(alice, 'task_update', { id: task.id, rev: note.rev, status: 'done' }, { session: 'alice-session' });
     assert.equal(closed.owner, null);
     assert.throws(() => store.run(alice, 'task_note', { id: task.id, text: 'After close' }, { session: 'alice-session' }), /claim the task first/);

@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { SqliteWorkspace, fold, type EventRow, type RecordKind, type RecordRow } from '../storage/sqlite.ts';
-import { actions, eventSections, Fault, maxFile, type Action, type Input, type User } from './actions.ts';
+import { actions, defaultMaxFileSize, eventSections, Fault, type Action, type Input, type User } from './actions.ts';
 import { Presence, type ClockOptions } from './presence.ts';
 
 const noteBody = z.object({ text: z.string(), author: z.string(), time: z.number() });
@@ -16,14 +16,18 @@ const messageBody = summary.pick({ editedAt: true, readAt: true }).extend({ text
 const taskBody = summary.extend({ notes: z.array(noteBody).max(100).default([]), notesText: z.string().default('') });
 const watcherBody = z.object({ ...actions.watch_add[1], name: z.string() });
 const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
-function clipMessage(text: string) {
+function clipText(text: string, limit: number) {
   const chars = Array.from(segmenter.segment(text), ({ segment }) => segment);
-  return chars.length > 60 ? `${chars.slice(0, 59).join('')}…` : text;
+  return chars.length > limit ? `${chars.slice(0, limit - 1).join('')}…` : text;
+}
+function clipMessage(text: string) {
+  return clipText(text, 60);
 }
 type Watcher = z.output<typeof watcherBody> & { id: string; time: number };
 
 interface Claim { session: string; agent: string }
 export interface RunContext { session?: string }
+export interface StoreOptions extends ClockOptions { maxFileSize?: number }
 
 function decode<T extends z.ZodType>(schema: T, body: string): z.output<T> {
   const value: unknown = JSON.parse(body);
@@ -51,13 +55,15 @@ export class Store extends EventEmitter<{ change: [] }> {
   readonly #presence: Presence;
   readonly #agents: readonly string[];
   readonly #now: () => number;
+  readonly #maxFileSize: number;
   readonly #claims = new Map<string, Claim>();
 
-  constructor(path: string, agents: readonly string[] = [], options: ClockOptions = {}) {
+  constructor(path: string, agents: readonly string[] = [], options: StoreOptions = {}) {
     super();
     this.setMaxListeners(0);
     this.#agents = agents;
     this.#now = options.now ?? Date.now;
+    this.#maxFileSize = options.maxFileSize ?? defaultMaxFileSize;
     this.#presence = new Presence(options);
     this.#db = new SqliteWorkspace(path);
     this.#db.resetDoing();
@@ -170,7 +176,18 @@ export class Store extends EventEmitter<{ change: [] }> {
       const { kind } = result;
       return { ...view, items: result.rows.map((row) => {
         const item = this.#decorate(kind, recordItem(kind, row));
-        return kind === 'direct' ? { ...item, text: clipMessage(item.text ?? '') } : item;
+        if (kind === 'direct') return { ...item, text: clipMessage(item.text ?? '') };
+        if (kind === 'task' && 'text' in item && typeof item.text === 'string') {
+          const summary = { ...item };
+          let notesCount = 0;
+          if ('notes' in summary) {
+            if (Array.isArray(summary.notes)) notesCount = summary.notes.length;
+            delete summary.notes;
+          }
+          if ('notesText' in summary) delete summary.notesText;
+          return { ...summary, text: clipText(item.text, 130), notesCount };
+        }
+        return item;
       }) };
     }),
     watch_add: command(actions.watch_add[1], (user, input) => {
@@ -210,6 +227,14 @@ export class Store extends EventEmitter<{ change: [] }> {
     read_document: command(actions.read_document[1], (user, { name }) => {
       const { id, rev, body, a, b } = this.#lookup(user, 'document', name);
       return { id, rev, ...decode(z.object(actions.publish[1]), body), from: a, to: b };
+    }),
+    read_task: command(actions.read_task[1], (user, { id }) => {
+      const { rev, time, body, a } = this.#lookup(user, 'task', id);
+      const task = decode(taskBody, body);
+      return {
+        id, rev, time, text: task.text, status: task.status, notes: task.notes,
+        from: a, owner: this.#claims.get(id)?.agent ?? null,
+      };
     }),
     task_create: command(actions.task_create[1], (user, { text }) => this.#put(user, 'task', randomUUID(), { text, status: 'todo', notes: [], notesText: '' })),
     task_claim: command(actions.task_claim[1], (user, { id }, context) => {
@@ -269,7 +294,7 @@ export class Store extends EventEmitter<{ change: [] }> {
     upload: command(actions.upload[1], (user, { name, to, data }) => {
       const recipient = this.#recipient(to);
       const size = Buffer.from(data, 'base64').length;
-      if (size > maxFile) throw new Fault('file too large', 413);
+      if (size > this.#maxFileSize) throw new Fault('file too large', 413);
       return this.#put(user, 'file', randomUUID(), { name, size, data }, recipient);
     }),
     download: command(actions.download[1], (user, { id }) => {

@@ -24,6 +24,8 @@ void test('the dashboard filters tasks and exchanges private chat messages in a 
   const client = createClient(origin, alice, 'default');
   await client.action('task_create', { text: 'Filter needle' });
   await client.action('task_create', { text: 'Another task' });
+  const fullTaskText = `Long task title ${'x'.repeat(160)}`;
+  await client.action('task_create', { text: fullTaskText });
   await createClient(origin, bob, 'default').action('chat_send', { text: 'Other private thread' });
   const direct = z.object({ id: z.string() }).parse(await createClient(origin, bob, 'default').action('direct', { to: 'alice', text: 'Read direct message' }));
   await client.action('read_direct', { id: direct.id });
@@ -48,6 +50,10 @@ void test('the dashboard filters tasks and exchanges private chat messages in a 
     await page.getByLabel('Agent token').fill(alice);
     await page.getByRole('button', { name: 'Connect to workspace' }).click();
     await page.getByText('Another task', { exact: true }).waitFor();
+    const taskRow = page.getByRole('listitem').filter({ hasText: 'Long task title' });
+    await taskRow.getByRole('button', { name: 'View' }).click();
+    await page.locator('#detail-body').getByText(fullTaskText, { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Close detail' }).click();
     await page.getByRole('searchbox').fill('needle');
     await page.getByText('Another task', { exact: true }).waitFor({ state: 'detached' });
     await page.getByText('Filter needle', { exact: true }).waitFor();

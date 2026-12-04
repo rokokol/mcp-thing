@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { resolve } from 'node:path';
 import { z } from 'zod';
-import { Fault } from '../domain/actions.ts';
+import { defaultMaxFileSize, Fault, maxFileBase64 } from '../domain/actions.ts';
 import { Store } from '../domain/workspace.ts';
 import { createAuth, validateWorkspaces, workspaceId, type AgentAccess } from './auth.ts';
 import { databaseFor } from './database.ts';
@@ -23,6 +23,7 @@ export interface AppConfig {
   database: string;
   agents: unknown;
   workspaces?: readonly string[];
+  workspaceFileLimits?: Readonly<Record<string, number>>;
   assetRoot?: string;
   sessionTtl?: number;
 }
@@ -39,18 +40,26 @@ export function createApp({
   database,
   agents,
   workspaces = ['default'],
+  workspaceFileLimits = {},
   assetRoot = resolve(import.meta.dirname, '../../dist/dashboard'),
   sessionTtl,
 }: AppConfig): Server {
   const ids = validateWorkspaces(workspaces);
+  const fileLimits = new Map(ids.map((workspace) => [workspace, workspaceFileLimits[workspace] ?? defaultMaxFileSize]));
+  for (const [workspace, maxFileSize] of Object.entries(workspaceFileLimits)) {
+    if (!ids.includes(workspace)) throw new Error(`File limit refers to unknown workspace ${workspace}`);
+    if (!Number.isSafeInteger(maxFileSize) || maxFileSize <= 0) throw new Error(`File limit for ${workspace} must be a positive safe integer`);
+  }
+  const maxFileSize = Math.max(...fileLimits.values());
+  const maxRequestBodySize = maxFileBase64(maxFileSize) + 1024;
   const { identities, requireUser } = createAuth(agents, ids);
   const primary = ids[0];
   if (!primary) throw new Error('At least one workspace is required');
   const stores = new Map(ids.map((workspace) => {
     const members = identities.filter(({ access }) => access.workspaces.includes(workspace)).map(({ access }) => access.user.id);
-    return [workspace, new Store(databaseFor(database, workspace, primary), members)];
+    return [workspace, new Store(databaseFor(database, workspace, primary), members, { maxFileSize: fileLimits.get(workspace) ?? defaultMaxFileSize })];
   }));
-  const mcp = new McpManager(stores, sessionTtl === undefined ? {} : { sessionTtl });
+  const mcp = new McpManager(stores, { ...(sessionTtl === undefined ? {} : { sessionTtl }), maxFileSize });
 
   function scope(access: AgentAccess, req: IncomingMessage) {
     const workspace = requestedWorkspace(req);
@@ -80,7 +89,7 @@ export function createApp({
     }
     const access = requireUser(req, res);
     if (url.pathname === '/mcp') {
-      const body = req.method === 'POST' ? await readJson(req) : undefined;
+      const body = req.method === 'POST' ? await readJson(req, maxRequestBodySize) : undefined;
       await mcp.handle(access, req, res, body);
       return;
     }
@@ -97,7 +106,7 @@ export function createApp({
       return;
     }
     if (req.method === 'POST' && url.pathname === '/api/action') {
-      const input = actionInput.safeParse(await readJson(req));
+      const input = actionInput.safeParse(await readJson(req, maxRequestBodySize));
       if (!input.success) throw new Fault('invalid request');
       json(res, 200, store.run(access.user, input.data.action, input.data.args));
       return;

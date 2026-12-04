@@ -6,7 +6,8 @@ const id = z.uuid();
 const revision = z.number().int().positive();
 const document = z.string().regex(/^(?:AGENTS\.md|skills\/[a-z0-9][a-z0-9-]{0,63}\/SKILL\.md)$/);
 export const taskStatus = z.enum(['todo', 'doing', 'done']);
-export const maxFile = 512 * 1024;
+export const defaultMaxFileSize = 5 * 1024 * 1024;
+export const maxFileBase64 = (maxFileSize: number) => Math.ceil(maxFileSize / 3) * 4;
 export const recordSections = { tasks: 'task', messages: 'direct', chat: 'chat', memory: 'memory', documents: 'document', files: 'file' } as const;
 export const eventSections = { task: 'tasks', direct: 'messages', chat: 'chat', memory: 'memory', document: 'documents', file: 'files' } as const satisfies Record<(typeof recordSections)[keyof typeof recordSections], keyof typeof recordSections>;
 const section = z.enum({ ...eventSections, activity: 'activity' });
@@ -23,6 +24,7 @@ export const actions = {
     unread: z.boolean().optional(),
   }],
   read_document: ['Read shared instructions or a published skill', { name: document }],
+  read_task: ['Read a task and its full notes', { id }],
   publish: ['Publish a new revision of shared instructions or a skill (publisher only)', { name: document, text }],
   task_create: ['Create a shared task', { text }],
   task_claim: ['Claim a task for this MCP session; a session can hold one task', { id }],
@@ -34,7 +36,7 @@ export const actions = {
   chat_reply: ['Reply to the user in your private chat', { text }],
   chat_send: ['Send a message from the user to this agent', { text }],
   read_direct: ['Read one message sent by you or to you and mark incoming mail read', { id }],
-  upload: ['Share a file with the team or one agent', { name: agentId, to: agentId.optional(), data: z.base64().max(Math.ceil(maxFile / 3) * 4) }],
+  upload: ['Share a file with the team or one agent', { name: agentId, to: agentId.optional(), data: z.base64() }],
   download: ['Read a file that was shared with you', { id }],
   agents: ['List agents with online status and the time each was last seen', {}],
   watch_add: ['Subscribe to matching events', {
