@@ -23,14 +23,46 @@ function database(t: TestContext) {
   return join(dir, 'workspace.sqlite');
 }
 
-void test('only the author sees private memory, even from the publisher view and event stream', () => {
+void test('journal records are shared, searchable by detail, and separate from tasks', (t) => {
   const store = new Store(':memory:');
-  store.run(bob, 'remember', { text: 'private' });
-  assert.equal(first(store.run(bob, 'overview').memory).text, 'private');
-  assert.deepEqual(store.run(alice, 'overview').memory, []);
-  assert.deepEqual(store.events(alice, 0), []);
-  assert.equal(first(store.events(bob, 0)).type, 'memory');
-  store.close();
+  t.after(() => { store.close(); });
+  const entry = { type: 'DEC', text: `Use SQLite ${'🛠️'.repeat(140)} End of entry`, why: 'Local data', affects: 'Backup schedule' } as const;
+  const watch = store.run(alice, 'watch_add', { section: 'journal', query: 'backup schedule' });
+  const cursor = store.run(alice, 'watch_head').cursor;
+  const created = store.run(bob, 'journal_add', { entry });
+  const event = first(store.events(alice, cursor));
+  const view = store.run(alice, 'browse', { section: 'journal', query: 'backup schedule' });
+  assert.equal(view.total, 1);
+  const preview = { ...created, type: 'DEC', text: `Use SQLite ${'🛠️'.repeat(118)}…`, from: 'bob', time: event.time };
+  assert.deepEqual(view.items[0], preview);
+  assert.deepEqual(store.run(alice, 'overview').journal, [preview]);
+  assert.equal(store.run(alice, 'browse', { section: 'journal', query: 'End of entry' }).total, 1);
+  assert.deepEqual(store.run(alice, 'read_journal', { id: created.id }), { entry, ...created, from: 'bob', time: event.time });
+  assert.equal(event.type, 'journal');
+  assert.deepEqual(event.watchers, [watch.id]);
+  assert.equal(store.run(alice, 'browse', { section: 'tasks' }).total, 0);
+  assert.throws(() => store.run(alice, 'task_claim', { id: created.id }, { session: 'alice-session' }), { status: 404 });
+  assert.throws(() => store.run(bob, 'journal_add', { entry: { type: 'DEC', text: 'Missing details', why: 'Required' } }), { status: 400 });
+  assert.throws(() => store.run(bob, 'remember', { text: 'Not supported' }), { status: 404 });
+});
+
+void test('legacy private notes and subscriptions stay out of public views', (t) => {
+  const path = database(t);
+  new Store(path).close();
+  const db = new DatabaseSync(path);
+  db.exec(`
+    INSERT INTO records VALUES ('memory', 'old-note', 'bob', 'bob', 1, 1, '{"text":"legacy note"}');
+    INSERT INTO records VALUES ('watch', 'old-watch', 'bob', 'bob', 1, 1, '{"name":"Old watch","section":"memory"}');
+    INSERT INTO events (type, ref, actor, a, b, time) VALUES ('memory', 'old-note', 'bob', 'bob', 'bob', 1);
+  `);
+  db.close();
+  const store = new Store(path);
+  try {
+    assert.deepEqual(store.events(bob, 0), []);
+    assert.equal(store.run(bob, 'browse', { section: 'activity' }).total, 0);
+    assert.equal(store.run(bob, 'browse', { section: 'journal' }).total, 0);
+    assert.deepEqual(store.run(bob, 'watch_list'), []);
+  } finally { store.close(); }
 });
 
 void test('direct mail is visible only to the sender and recipient', () => {
@@ -165,11 +197,9 @@ void test('a watcher matches only its owner’s records and can be removed', () 
 void test('browse filters private records before it returns results or counts', () => {
   const store = new Store(':memory:');
   store.run(alice, 'direct', { to: 'bob', text: 'private needle' });
-  store.run(bob, 'remember', { text: 'private needle' });
   store.run(bob, 'upload', { name: 'secret.txt', to: 'alice', data: 'YWJj' });
   assert.equal(store.run(bob, 'browse', { section: 'messages', query: 'needle' }).total, 1);
   assert.equal(store.run(carol, 'browse', { section: 'messages', query: 'needle' }).total, 0);
-  assert.equal(store.run(alice, 'browse', { section: 'memory', query: 'needle' }).total, 0);
   assert.equal(store.run(carol, 'browse', { section: 'activity', query: 'bob' }).total, 0);
   assert.equal(store.run(carol, 'browse', { section: 'files', query: 'secret' }).total, 0);
   const { items } = store.run(alice, 'browse', { section: 'files', query: 'secret' });

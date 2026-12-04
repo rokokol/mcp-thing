@@ -107,6 +107,9 @@ void test('the dashboard chooses an allowed workspace and switches without mixin
   const origin = `http://127.0.0.1:${String(address.port)}`;
   const client = createClient(origin, alice, 'one');
   await client.action('task_create', { text: 'Task in one' });
+  await createClient(origin, bob, 'one').action('journal_add', {
+    entry: { type: 'KEY', text: 'Keep the state file', why: 'Resume after restart' },
+  });
   await createClient(origin, alice, 'two').action('task_create', { text: 'Task in two' });
   const executablePath = process.env.CHROMIUM_BIN;
   const browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : {}) });
@@ -136,6 +139,16 @@ void test('the dashboard chooses an allowed workspace and switches without mixin
     await page.locator('#workspace-switch').selectOption('one');
     await page.getByText('Task in one', { exact: true }).waitFor();
     assert.equal(await page.getByText('Task in two', { exact: true }).count(), 0);
+    assert.equal(await page.getByRole('link', { name: 'Private memory' }).count(), 0);
+    const journal = page.getByRole('link', { name: 'Journal', exact: true });
+    await journal.click();
+    await page.getByRole('searchbox').fill('resume after restart');
+    await page.getByText('Keep the state file', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Read', exact: true }).click();
+    await page.getByRole('dialog', { name: 'KEY' }).getByText(/Why: Resume after restart/).waitFor();
+    await page.getByRole('button', { name: 'Close detail' }).click();
+    await page.locator('#workspace-switch').selectOption('two');
+    await page.getByText('No journal entries to show', { exact: true }).waitFor();
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });

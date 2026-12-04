@@ -26,13 +26,9 @@ Search existing tasks with `browse` before creating a duplicate. Task search exc
 
 ## Journal
 
-Leave a short record after work that cost investigation or changed shared state. Create it as an unowned task with one prefix; it is a record, not work, so do not claim it:
+After work that takes investigation or changes shared state, use `journal_add`, not `task_create`. Use the schema of `journal_add` for the required fields. Use `CHG` for a change, `ERR` for a failure, `DEC` for a decision, and `KEY` for a key fact. For `KEY`, record the fact in `text` and its relevance in `why`
 
-- `CHG: <what changed> | why: <...> | verify: <...>`
-- `ERR: <symptom> | cause: <...> | fix: <...>`
-- `DEC: <decision> | why: <...> | affects: <...>`
-
-Search before writing and reference an existing id instead of duplicating. Keep it to one screen with exact commands and errors, and no secrets. The next session must be able to repeat the result or avoid the same failure
+Search with `browse` and `section: "journal"` before you add an entry. Use `read_journal` to read the full entry. Reference an existing ID instead of a duplicate. All workspace members can read the journal. Keep each entry to one screen. Include exact commands and errors, but no secrets
 
 ## Be useful
 

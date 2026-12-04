@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { SqliteWorkspace, fold, type EventRow, type RecordKind, type RecordRow } from '../storage/sqlite.ts';
-import { actions, defaultMaxFileSize, eventSections, Fault, type Action, type Input, type User } from './actions.ts';
+import { actions, defaultMaxFileSize, eventSections, Fault, journalEntry, type Action, type Input, type User } from './actions.ts';
 import { Presence, type ClockOptions } from './presence.ts';
 
 const noteBody = z.object({ text: z.string(), author: z.string(), time: z.number() });
@@ -32,6 +32,15 @@ export interface StoreOptions extends ClockOptions { maxFileSize?: number }
 function decode<T extends z.ZodType>(schema: T, body: string): z.output<T> {
   const value: unknown = JSON.parse(body);
   return schema.parse(value);
+}
+
+function journalItem({ body, a, id, rev, time }: RecordRow) {
+  return { id, rev, time, from: a, entry: decode(journalEntry, body) };
+}
+
+function journalPreview(row: RecordRow) {
+  const { entry, ...metadata } = journalItem(row);
+  return { ...metadata, type: entry.type, text: clipText(entry.text, 130) };
 }
 
 function recordItem(kind: RecordKind, { body, a, b, ...row }: RecordRow) {
@@ -125,7 +134,8 @@ export class Store extends EventEmitter<{ change: [] }> {
       if (watcher.query) {
         const item = recordSection ? read() : undefined;
         if (recordSection && !item) return false;
-        const record = [item?.text, item?.name, item?.from, item?.to].filter(Boolean).join(' ');
+        const fields = event.type === 'journal' && row ? Object.values(journalItem(row).entry) : [item?.text, item?.name, item?.to];
+        const record = [item?.from, ...fields].filter(Boolean).join(' ');
         const haystack = [event.type, event.actor, event.ref, record].join(' ');
         if (!fold(haystack).includes(fold(watcher.query))) return false;
       }
@@ -175,6 +185,7 @@ export class Store extends EventEmitter<{ change: [] }> {
       if (result.kind === null) return { ...view, items: result.rows };
       const { kind } = result;
       return { ...view, items: result.rows.map((row) => {
+        if (kind === 'journal') return journalPreview(row);
         const item = this.#decorate(kind, recordItem(kind, row));
         if (kind === 'direct') return { ...item, text: clipMessage(item.text ?? '') };
         if (kind === 'task' && 'text' in item && typeof item.text === 'string') {
@@ -215,7 +226,7 @@ export class Store extends EventEmitter<{ change: [] }> {
       return {
         agent: user.id, publisher: Boolean(user.publisher), cursor: activity[0]?.seq ?? 0, activity,
         documents: this.#visible(user, 'document'), tasks: this.#visible(user, 'task').filter((task) => !('status' in task) || task.status !== 'done'),
-        memory: this.#visible(user, 'memory'), messages: this.#visible(user, 'direct'),
+        journal: this.#db.visible(user.id, 'journal', 12).map(journalPreview), messages: this.#visible(user, 'direct'),
         chat: this.#visible(user, 'chat'), files: this.#visible(user, 'file'), watchers: this.#watchers(user),
       };
     }),
@@ -286,7 +297,8 @@ export class Store extends EventEmitter<{ change: [] }> {
       if (status === 'done') this.#claims.delete(id);
       return { ...result, owner: status === 'done' ? null : owner.agent };
     }),
-    remember: command(actions.remember[1], (user, input) => this.#put(user, 'memory', randomUUID(), input, user.id)),
+    journal_add: command(actions.journal_add[1], (user, { entry }) => this.#put(user, 'journal', randomUUID(), entry)),
+    read_journal: command(actions.read_journal[1], (user, { id }) => journalItem(this.#lookup(user, 'journal', id))),
     direct: command(actions.direct[1], (user, { text, to }) => this.#put(user, 'direct', randomUUID(), { text }, this.#recipient(to))),
     chat_send: command(actions.chat_send[1], (user, { text }) => this.#put(user, 'chat', randomUUID(), { from: 'user', to: user.id, text }, user.id, 1, 'user')),
     chat_reply: command(actions.chat_reply[1], (user, { text }) => this.#put(user, 'chat', randomUUID(), { from: user.id, to: 'user', text }, user.id)),

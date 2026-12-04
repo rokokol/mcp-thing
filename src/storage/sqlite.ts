@@ -4,6 +4,7 @@ import { type eventSections, Fault, type Input, recordSections } from '../domain
 
 export type RecordKind = keyof typeof eventSections | 'watch';
 const visibility = '(b IS NULL OR a = ? OR b = ?)';
+const eventVisibility = `${visibility} AND type != 'memory'`;
 export const fold = (value: string | null | undefined) => (value ?? '').normalize('NFKC').toLowerCase();
 const recordRow = z.object({ id: z.string(), a: z.string(), b: z.string().nullable(), rev: z.number(), time: z.number(), body: z.string() });
 const eventRow = z.object({ seq: z.number(), type: z.enum({ ...recordSections, watcher: 'watch' }), ref: z.string(), actor: z.string(), time: z.number() });
@@ -45,7 +46,7 @@ export class SqliteWorkspace {
 
   visible(user: string, kind: RecordKind, limit: number) {
     return this.#db.prepare(`SELECT id, a, b, rev, time, body FROM records
-      WHERE kind = ? AND ${visibility}
+      WHERE kind = ? AND ${visibility} AND NOT (kind = 'watch' AND json_extract(body, '$.section') IS 'memory')
       ORDER BY time DESC, rowid DESC LIMIT ?`).all(kind, user, user, limit).map((row) => recordRow.parse(row));
   }
 
@@ -58,7 +59,7 @@ export class SqliteWorkspace {
     const openOnly = section === 'tasks' && !status && active !== false;
     const kind = section === 'activity' ? null : recordSections[section];
     const source = kind ? 'records' : 'events';
-    const where = [visibility];
+    const where = [kind ? visibility : eventVisibility];
     const params: SQLInputValue[] = [user, user];
     if (kind) { where.push('kind = ?'); params.push(kind); }
     if (status) { where.push("json_extract(body, '$.status') = ?"); params.push(status); }
@@ -66,7 +67,9 @@ export class SqliteWorkspace {
     if (unreadOnly) { where.push('b = ?'); where.push("json_extract(body, '$.readAt') IS NULL"); params.push(user); }
     const needle = fold(query?.trim());
     if (needle) {
-      const fields = kind
+      const fields = kind === 'journal'
+        ? "id || ' ' || a || ' ' || (SELECT group_concat(value, ' ') FROM json_each(body))"
+        : kind
         ? "id || ' ' || a || ' ' || coalesce(b, '') || ' ' || coalesce(json_extract(body, '$.from'), '') || ' ' || coalesce(json_extract(body, '$.to'), '') || ' ' || coalesce(json_extract(body, '$.text'), '') || ' ' || coalesce(json_extract(body, '$.notesText'), '') || ' ' || coalesce(json_extract(body, '$.name'), '')"
         : "type || ' ' || actor || ' ' || ref";
       where.push(`instr(search_fold(${fields}), ?) > 0`);
@@ -86,13 +89,13 @@ export class SqliteWorkspace {
   }
 
   head(user: string) {
-    return headRow.parse(this.#db.prepare(`SELECT coalesce(max(seq), 0) AS seq FROM events WHERE ${visibility}`).get(user, user)).seq;
+    return headRow.parse(this.#db.prepare(`SELECT coalesce(max(seq), 0) AS seq FROM events WHERE ${eventVisibility}`).get(user, user)).seq;
   }
 
   events(user: string, after: number, descending: boolean) {
     const order = descending ? 'DESC' : 'ASC';
     return this.#db.prepare(`SELECT seq, type, ref, actor, time FROM events
-      WHERE seq > ? AND ${visibility} ORDER BY seq ${order} LIMIT 100`).all(after, user, user).map((row) => eventRow.parse(row));
+      WHERE seq > ? AND ${eventVisibility} ORDER BY seq ${order} LIMIT 100`).all(after, user, user).map((row) => eventRow.parse(row));
   }
 
   lookup(user: string, kind: RecordKind, id: string) {

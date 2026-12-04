@@ -93,11 +93,13 @@ void test('bearer identity is enforced and content is available through the MCP 
       assert.deepEqual(await response.json(), { error: 'unauthorized' });
     }
   }
-  assert.equal((await send(url, 'bob', 'remember', { text: 'wrong', from: 'alice' })).status, 400);
+  assert.equal((await send(url, 'bob', 'journal_add', { entry: { type: 'KEY', text: 'Fact', why: 'Use it' }, from: 'alice' })).status, 400);
   const client = await connectMcp(t, url, 'alice');
   const tools = (await client.listTools()).tools;
   const tool = (name: string) => tools.find((entry) => entry.name === name);
   assert.ok(tool('direct'));
+  assert.ok(tool('journal_add'));
+  assert.equal(tool('remember'), undefined);
   assert.equal(tool('overview')?.annotations?.readOnlyHint, true);
   assert.equal(tool('publish')?.annotations?.destructiveHint, true);
   assert.equal(tool('task_claim')?.annotations?.idempotentHint, true);

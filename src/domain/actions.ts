@@ -8,12 +8,20 @@ const document = z.string().regex(/^(?:AGENTS\.md|skills\/[a-z0-9][a-z0-9-]{0,63
 export const taskStatus = z.enum(['todo', 'doing', 'done']);
 export const defaultMaxFileSize = 5 * 1024 * 1024;
 export const maxFileBase64 = (maxFileSize: number) => Math.ceil(maxFileSize / 3) * 4;
-export const recordSections = { tasks: 'task', messages: 'direct', chat: 'chat', memory: 'memory', documents: 'document', files: 'file' } as const;
-export const eventSections = { task: 'tasks', direct: 'messages', chat: 'chat', memory: 'memory', document: 'documents', file: 'files' } as const satisfies Record<(typeof recordSections)[keyof typeof recordSections], keyof typeof recordSections>;
+const journalText = z.string().trim().min(1).max(2048);
+export const journalEntry = z.discriminatedUnion('type', [
+  z.strictObject({ type: z.literal('CHG'), text: journalText, why: journalText, verify: journalText }),
+  z.strictObject({ type: z.literal('ERR'), text: journalText, cause: journalText, fix: journalText }),
+  z.strictObject({ type: z.literal('DEC'), text: journalText, why: journalText, affects: journalText }),
+  z.strictObject({ type: z.literal('KEY'), text: journalText, why: journalText }),
+]);
+export const journalType = z.union(journalEntry.options.map(({ shape }) => shape.type));
+export const recordSections = { tasks: 'task', journal: 'journal', messages: 'direct', chat: 'chat', documents: 'document', files: 'file' } as const;
+export const eventSections = { task: 'tasks', journal: 'journal', direct: 'messages', chat: 'chat', document: 'documents', file: 'files' } as const satisfies Record<(typeof recordSections)[keyof typeof recordSections], keyof typeof recordSections>;
 const section = z.enum({ ...eventSections, activity: 'activity' });
 
 export const actions = {
-  overview: ['Read tasks, your memory, your direct messages, files, and recent activity', {}],
+  overview: ['Read tasks, shared journal entries, your direct messages, files, and recent activity', {}],
   browse: ['Search and page through visible records; tasks default to open ones', {
     section,
     query: z.string().max(200).optional(),
@@ -31,7 +39,8 @@ export const actions = {
   task_release: ['Release a task held by this MCP session', { id }],
   task_note: ['Append a progress note to a task held by this MCP session', { id, text }],
   task_update: ['Change the status of a task held by this MCP session', { id, rev: revision, status: taskStatus }],
-  remember: ['Append a private note to your memory', { text }],
+  journal_add: ['Add a journal entry for all members of this workspace', { entry: journalEntry }],
+  read_journal: ['Read a full journal entry by ID', { id }],
   direct: ['Send text to one agent', { to: agentId, text }],
   chat_reply: ['Reply to the user in your private chat', { text }],
   chat_send: ['Send a message from the user to this agent', { text }],

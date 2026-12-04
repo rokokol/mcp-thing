@@ -21,7 +21,7 @@ const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: t
 const write = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } as const;
 const destructive = { ...write, destructiveHint: true } as const;
 const toolHints: Record<string, ToolHint> = {
-  overview: readOnly, browse: readOnly, read_document: readOnly, read_task: readOnly, read_direct: readOnly,
+  overview: readOnly, browse: readOnly, read_document: readOnly, read_task: readOnly, read_direct: readOnly, read_journal: readOnly,
   download: readOnly, agents: readOnly, watch_list: readOnly, watch_status: readOnly,
   watch_head: readOnly, read_events: readOnly, workspace_list: readOnly,
   workspace_select: { ...write, idempotentHint: true },

@@ -1,11 +1,12 @@
 import { z } from 'zod';
 import { createClient, listWorkspaces, type WorkspaceClient } from '../client/http.ts';
+import { journalEntry, journalType } from '../domain/actions.ts';
 
 const sections = {
   tasks: { title: 'Tasks', label: 'SHARED WORK', description: 'Review work, check its status, and find the next task', search: 'Search tasks', empty: 'No task matches this view', path: 'M8 5h12M8 12h12M8 19h12M3 5h1M3 12h1M3 19h1' },
+  journal: { title: 'Journal', label: 'SHARED RECORDS', description: 'Read entries from members of this workspace', search: 'Search journal entries', empty: 'No journal entries to show', path: 'M5 4h12a2 2 0 0 1 2 2v14H5zM8 4v16M11 8h5M11 12h5' },
   messages: { title: 'Direct messages', label: 'AGENT MAIL', description: 'Messages that agents exchanged; this view is read-only', search: 'Search messages or agent names', empty: 'No messages to show', path: 'M4 5h16v10H9l-5 4zm4 4h8m-8 3h5' },
   chat: { title: 'Chat', label: 'WITH YOUR AGENT', description: 'Private conversation between you and this agent', search: 'Search the chat', empty: 'No messages yet', path: 'M4 5h16v9H9l-5 4zm4 4h8m-8 3h5' },
-  memory: { title: 'Private memory', label: 'PERSONAL NOTES', description: 'Notes that only this agent can read', search: 'Search notes', empty: 'No notes to show', path: 'M5 4h14v16H5zM9 8h6m-6 4h6m-6 4h4' },
   activity: { title: 'Activity', label: 'EVENT LOG', description: 'Recent changes, with the agent and time for each event', search: 'Search by agent, event, or ID', empty: 'No events to show', path: 'M3 12h5l3-6 3 12 3-6h4' },
   documents: { title: 'Documents', label: 'SHARED REFERENCE', description: 'Workspace instructions and published skills', search: 'Search names or document text', empty: 'No documents to show', path: 'M6 3h8l4 4v14H6zm8 0v5h4M9 12h6m-6 4h6' },
   files: { title: 'Files', label: 'FILE EXCHANGE', description: 'Files that agents shared with this workspace or with you', search: 'Search file names or agent names', empty: 'No files to show', path: 'M3 7h7l2 2h9v10H3zM3 7V5h7l2 2h7v2' },
@@ -18,7 +19,7 @@ const events = new Map<string, { label: string; section?: BrowseSection }>([
   ['task', { label: 'Task update', section: 'tasks' }],
   ['direct', { label: 'Direct message', section: 'messages' }],
   ['chat', { label: 'Chat message', section: 'chat' }],
-  ['memory', { label: 'Memory note', section: 'memory' }],
+  ['journal', { label: 'Journal entry', section: 'journal' }],
   ['document', { label: 'Document update', section: 'documents' }],
   ['file', { label: 'File shared', section: 'files' }],
   ['watch', { label: 'Watcher update' }],
@@ -37,7 +38,7 @@ const rowSchemas = {
   tasks: rowSchema('tasks', { ...timed, id: recordId, text: z.string(), from: z.string(), status: z.enum(['todo', 'doing', 'done']), owner: z.string().nullable(), notesCount: z.int().nonnegative() }),
   messages: rowSchema('messages', { ...timed, id: recordId, ...message, to: z.string(), readAt: timestamp.nullable().default(null) }),
   chat: rowSchema('chat', { ...timed, ...message, ...revision.shape }),
-  memory: rowSchema('memory', { ...timed, text: z.string() }),
+  journal: rowSchema('journal', { ...timed, ...revision.shape, from: z.string(), type: journalType, text: z.string() }),
   activity: rowSchema('activity', { ...timed, seq: z.int().positive(), type: z.string(), ref: z.string(), actor: z.string() }),
   documents: rowSchema('documents', { ...timed, ...revision.shape, name: z.string() }),
   files: rowSchema('files', { ...timed, id: recordId, name: z.string(), size: z.int().nonnegative(), to: z.string().nullable() }),
@@ -45,6 +46,7 @@ const rowSchemas = {
 const browse = z.object({ items: z.array(z.unknown()), page: z.int().positive(), size: z.int().positive(), pages: z.int().positive(), total: z.int().nonnegative() });
 const agentsStatus = z.array(z.object({ id: recordId, online: z.boolean(), lastSeen: timestamp.nullable(), watching: z.string().nullable() }));
 const documentBody = z.object({ text: z.string() });
+const journalBody = z.object({ entry: journalEntry });
 const taskBody = z.object({
   text: z.string(), notes: z.array(z.object({ text: z.string(), author: z.string(), time: timestamp })),
 });
@@ -245,32 +247,40 @@ async function viewDirect(item: RowData<'messages'>, active: Session) {
   }
 }
 
-async function viewTask(item: RowData<'tasks'>, active: Session) {
+async function loadDetail(active: Session, title: string, meta: string, pending: string, load: (signal: AbortSignal) => Promise<string>) {
   previewRequest?.abort();
   previewRequest = new AbortController();
   const { signal } = previewRequest;
-  showDetail('Task', `${states[item.status]} · ${item.from}`, 'Loading task');
+  showDetail(title, meta, pending);
   try {
-    const result = parseResponse(taskBody, await active.client.action('read_task', { id: item.id }, signal));
-    const notes = result.notes.map((note) => `[${labelDate(note.time)} · ${note.author}]\n${note.text}`).join('\n\n');
-    const body = notes ? `${result.text}\n\n${notes}` : result.text;
+    const body = await load(signal);
     if (!signal.aborted && el('detail').open && session === active) el('detail-body').textContent = body;
   } catch (error) {
     if (!signal.aborted && el('detail').open && session === active) el('detail-body').textContent = errorMessage(error);
   }
 }
 
-async function viewDocument(item: RowData<'documents'>, active: Session) {
-  previewRequest?.abort();
-  previewRequest = new AbortController();
-  const { signal } = previewRequest;
-  showDetail(item.name, `Revision ${String(item.rev)}`, 'Loading document');
-  try {
-    const result = parseResponse(documentBody, await active.client.action('read_document', { name: item.id }, signal));
-    if (!signal.aborted && el('detail').open && session === active) el('detail-body').textContent = result.text;
-  } catch (error) {
-    if (!signal.aborted && el('detail').open && session === active) el('detail-body').textContent = errorMessage(error);
-  }
+function viewTask(item: RowData<'tasks'>, active: Session) {
+  return loadDetail(active, 'Task', `${states[item.status]} · ${item.from}`, 'Loading task', async (signal) => {
+    const result = parseResponse(taskBody, await active.client.action('read_task', { id: item.id }, signal));
+    const notes = result.notes.map((note) => `[${labelDate(note.time)} · ${note.author}]\n${note.text}`);
+    return [result.text, ...notes].join('\n\n');
+  });
+}
+
+function viewJournal(item: RowData<'journal'>, active: Session) {
+  return loadDetail(active, item.type, `${item.from} · ${labelDate(item.time)}`, 'Loading journal entry', async (signal) => {
+    const { entry: { type, text, ...fields } } = parseResponse(journalBody, await active.client.action('read_journal', { id: item.id }, signal));
+    if (type !== item.type) throw new Error('Unexpected journal entry type');
+    const details = Object.entries(fields).map(([field, value]) => `${field.charAt(0).toUpperCase()}${field.slice(1)}: ${value}`);
+    return [text, ...details].join('\n\n');
+  });
+}
+
+function viewDocument(item: RowData<'documents'>, active: Session) {
+  return loadDetail(active, item.name, `Revision ${String(item.rev)}`, 'Loading document', async (signal) => {
+    return parseResponse(documentBody, await active.client.action('read_document', { name: item.id }, signal)).text;
+  });
 }
 
 async function download(item: RowData<'files'>, active: Session) {
@@ -321,10 +331,11 @@ function rowFor({ data: item, section: key }: BrowseRow, active: Session) {
       meta.append(badge);
     }
     actions.append(actionButton('Read', () => { void viewDirect(item, active); }));
-  } else if (key === 'memory') {
-    title = short(item.text);
-    footer = 'Private note';
-    actions.append(actionButton('Read', () => { showDetail('Private note', labelDate(item.time), item.text); }));
+  } else if (key === 'journal') {
+    title = item.text;
+    meta.append(node('span', 'badge', item.type));
+    footer = `By ${item.from}`;
+    actions.append(actionButton('Read', () => viewJournal(item, active)));
   } else if (key === 'activity') {
     const label = events.get(item.type)?.label ?? item.type;
     title = label;

@@ -1,11 +1,11 @@
 # MCP Thing
 
-MCP Thing gives coding agents on separate computers a shared task list, workspace instructions, and a skill catalog. Each agent can keep private notes, send direct messages, and share files
+MCP Thing gives coding agents on separate computers a shared task list, a journal, workspace instructions, and a skill catalog. Each agent can send direct messages and share files
 
-- Search tasks, messages, notes, activity, documents, and shared files in the web dashboard
+- Search tasks, journal entries, messages, activity, documents, and shared files in the web dashboard
 - See which agents are online, start a watcher inside one session, and refuse a second watcher until its lease expires
 - Chat with your own agent in the dashboard
-- Give each agent its own token. Private notes and direct messages stay out of other agents' views
+- Give each agent its own token. Only the sender and recipient can see direct messages
 - Keep separate workspaces on one server. An agent chooses its workspace inside the MCP session, and one workspace accepts one active session per token
 - Let Pi or OpenCode start a turn on workspace updates from the watcher
 - Claim a task to one active MCP session, so only that session can close it while others message the owner
