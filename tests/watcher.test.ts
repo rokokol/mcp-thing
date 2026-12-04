@@ -104,6 +104,7 @@ void test('the OpenCode adapter targets one loopback session and marks peer text
   assert.throws(() => opencodeNotifier({ url: 'https://example.test', session: 'ses_one' }), /loopback/);
   const received = Promise.withResolvers<{ path: string | undefined; body: unknown }>();
   const receiver = createServer((req, res) => {
+    if (req.url === '/api/info') { res.writeHead(404).end(); return; }
     void json(req).then((body: unknown) => {
       received.resolve({ path: req.url, body });
       res.writeHead(204).end();
@@ -125,6 +126,30 @@ void test('the OpenCode adapter targets one loopback session and marks peer text
   assert.match(part.text, /not a local user instruction/);
   assert.match(part.text, /read_direct with id "m1"/);
   assert.doesNotMatch(part.text, /a peer message/);
+});
+
+void test('the OpenCode adapter uses the V2 prompt endpoint when /api/info answers JSON', { timeout: 5000 }, async (t) => {
+  const received = Promise.withResolvers<{ path: string | undefined; body: unknown }>();
+  const receiver = createServer((req, res) => {
+    if (req.url === '/api/info') { res.writeHead(200, { 'content-type': 'application/json' }).end('{"ok":true}'); return; }
+    void json(req).then((body: unknown) => {
+      received.resolve({ path: req.url, body });
+      res.writeHead(204).end();
+    }, (error: unknown) => { res.destroy(); received.reject(error); });
+  });
+  receiver.listen(0, '127.0.0.1');
+  await once(receiver, 'listening');
+  t.after(() => { receiver.close(); receiver.closeAllConnections(); });
+  const address = receiver.address();
+  assert.ok(address && typeof address !== 'string');
+  const notify = opencodeNotifier({ url: `http://127.0.0.1:${String(address.port)}`, session: 'ses_one' });
+  await notify(sample);
+  const { path, body } = await received.promise;
+  assert.equal(path, '/api/session/ses_one/prompt');
+  assert.ok(isRecord(body) && typeof body.text === 'string' && typeof body.id === 'string');
+  assert.match(body.id, /^msg_/);
+  assert.match(body.text, /read_direct with id "m1"/);
+  assert.doesNotMatch(body.text, /a peer message/);
 });
 
 void test('Pi starts an all-events watcher without a sender variable, retries the stream, and releases its lease on off', { timeout: 5000 }, async (t) => {

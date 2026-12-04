@@ -5,6 +5,7 @@
 ### Fixed
 
 - Show read and unread direct messages in the dashboard; MCP mail search stays unread by default
+- Detect the OpenCode API version in the wake adapter, so a V2 server receives notifications through `/api/session/{id}/prompt` instead of the V1 `prompt_async` path
 
 ## [0.1.0] - 2026-12-04
 

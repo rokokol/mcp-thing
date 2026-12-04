@@ -15,15 +15,29 @@ export function opencodeNotifier({ url, session, password, directory }: OpenCode
     throw new Error('OPENCODE_URL must be a loopback HTTP URL without credentials');
   }
   if (!session || !/^ses_[A-Za-z0-9]+$/.test(session)) throw new Error('Set OPENCODE_SESSION to one session ID');
-  const endpoint = new URL(`/session/${session}/prompt_async`, local);
-  if (directory) endpoint.searchParams.set('directory', directory);
+  const v1 = new URL(`/session/${session}/prompt_async`, local);
+  const v2 = new URL(`/api/session/${session}/prompt`, local);
+  if (directory) {
+    v1.searchParams.set('directory', directory);
+    v2.searchParams.set('directory', directory);
+  }
   const headers = new Headers({ 'content-type': 'application/json' });
   if (password) headers.set('authorization', `Basic ${Buffer.from(`opencode:${password}`).toString('base64')}`);
+  let version: Promise<'v1' | 'v2'> | undefined;
+  const detect = (): Promise<'v1' | 'v2'> => (version ??= (async () => {
+    const response = await fetch(new URL('/api/info', local), { headers, redirect: 'error', signal: AbortSignal.timeout(5_000) });
+    const type = response.headers.get('content-type') ?? '';
+    return response.ok && type.includes('application/json') ? 'v2' : 'v1';
+  })());
   return async (message) => {
     const messageID = 'msg_' + createHash('sha256').update(message.id).digest('hex').slice(0, 26);
-    const response = await fetch(endpoint, {
+    const text = notificationText(message);
+    const v2Server = await detect() === 'v2';
+    const response = await fetch(v2Server ? v2 : v1, {
       method: 'POST', headers, redirect: 'error', signal: AbortSignal.timeout(10_000),
-      body: JSON.stringify({ messageID, parts: [{ type: 'text', text: notificationText(message), synthetic: true }] }),
+      body: JSON.stringify(v2Server
+        ? { id: messageID, text }
+        : { messageID, parts: [{ type: 'text', text, synthetic: true }] }),
     });
     if (!response.ok) throw new Error(`OpenCode rejected the notification: HTTP ${String(response.status)}`);
   };

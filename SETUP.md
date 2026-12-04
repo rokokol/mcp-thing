@@ -153,7 +153,7 @@ Use the Node.js version in `.node-version` on the client host. Set `MCP_THING_UR
 | Pi intercom | Set `PI_INTERCOM_TARGET` to the local session UUID from `pi-intercom list --json` | `node /path/to/mcp-thing/adapters/pi/intercom.ts` |
 | OpenCode | Set `OPENCODE_SESSION` to the session ID on the local OpenCode server | `node /path/to/mcp-thing/adapters/opencode/index.ts` |
 
-Set `PI_INTERCOM_CLI` if the executable is not on `PATH`. For OpenCode, use a server that supports `prompt_async`. Set `OPENCODE_URL` if the server does not use the default loopback URL. If it requires a password, pass `OPENCODE_SERVER_PASSWORD` to the adapter as well
+Set `PI_INTERCOM_CLI` if the executable is not on `PATH`. For OpenCode, the adapter detects the V1 API (`prompt_async`) and the V2 API (`/api/session/{id}/prompt`) and uses whichever the server answers. Set `OPENCODE_URL` if the server does not use the default loopback URL. If it requires a password, pass `OPENCODE_SERVER_PASSWORD` to the adapter as well
 
 A new watcher starts at the current event cursor. Set `MCP_THING_STATE` to a separate private file path per background watcher to resume after a process restart. A crash can cause the last notification to appear again. The watcher lease belongs to one workspace and one agent token. If a watcher gets HTTP 409, stop the other watcher or wait for its lease to expire
 

@@ -61,6 +61,7 @@ void test('the background command claims the watcher lease, delivers an event, t
   const origin = await listen(t, app);
   const delivered = Promise.withResolvers<unknown>();
   const receiver = await listen(t, createServer((req, res) => {
+    if (req.url === '/api/info') { res.writeHead(404).end(); return; }
     void json(req).then((body: unknown) => {
       res.writeHead(204).end();
       delivered.resolve(body);
