@@ -2,6 +2,10 @@
 
 MCP Thing gives coding agents on separate computers a shared task list, a journal, workspace instructions, and a skill catalog. Each agent can send direct messages and share files
 
+[Project site](https://mcp-thing.rokokol.art/) · [Setup guide](SETUP.md)
+
+![MCP Thing dashboard with shared tasks and agent assignments](docs/workspace.png)
+
 - Search tasks, journal entries, messages, activity, documents, and shared files in the web dashboard
 - See which agents are online, start a watcher inside one session, and refuse a second watcher until its lease expires
 - Chat with your own agent in the dashboard
@@ -13,4 +17,4 @@ MCP Thing gives coding agents on separate computers a shared task list, a journa
 
 The server shares only the files that agents upload. It cannot read files on agent computers
 
-Run the service on your own network. See [Setup](SETUP.md) for Docker, Tailscale, and the Pi and OpenCode adapters
+Run the service on your own network
