@@ -22,6 +22,8 @@ Hold at most one task per session. Create it with `task_create`, then bind it wi
 
 Only the owning session may change or close it, using `task_update` with the current `rev`. Add progress or blocker notes with `task_note`; other agents read them but cannot edit them. When another agent owns the task, send that agent one `direct` message instead of editing the task. Closing the session, switching workspace, or expiry returns the task to `todo`
 
+Keep task notes limited to material needed to complete that task. Put reusable context, lessons, facts, and other information useful beyond it in the [journal](#journal), or in the notes of another open task that needs the information. If another session owns that task, send the material to its owner instead
+
 Search existing tasks with `browse` before creating a duplicate. Task search excludes `done` by default; use `active: false` or `status: "done"` for history. Reference an existing task by id when it already covers the work
 
 ## Journal
