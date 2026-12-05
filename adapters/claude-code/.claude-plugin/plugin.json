@@ -1,0 +1,4 @@
+{
+  "name": "mcp-thing-watcher",
+  "description": "Deliver MCP Thing workspace notifications to this Claude Code session"
+}

@@ -1,4 +1,4 @@
-name: Publish Docker image
+name: Publish release assets
 
 on:
   release:
@@ -57,3 +57,29 @@ jobs:
           target="ghcr.io/${GITHUB_REPOSITORY,,}:$TAG"
           docker image tag mcp-thing:ci "$target"
           docker image push "$target"
+
+  publish-assets:
+    name: Attach adapters and the setup guide
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts
+      - run: node scripts/build-release-assets.ts
+      - name: Upload the release files
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60
+        with:
+          tag_name: ${{ github.event.release.tag_name }}
+          files: dist/release/*
+          overwrite_files: true
+          fail_on_unmatched_files: true

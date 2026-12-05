@@ -1,5 +1,6 @@
 *
 !VERSION
+!SETUP.md
 !package.json
 !package-lock.json
 !tsconfig.json

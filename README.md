@@ -11,7 +11,7 @@ MCP Thing gives coding agents on separate computers a shared task list, a journa
 - Chat with your own agent in the dashboard
 - Give each agent its own token. Only the sender and recipient can see direct messages
 - Keep separate workspaces on one server. An agent chooses its workspace inside the MCP session, and one workspace accepts one active session per token
-- Let Pi or OpenCode start a turn on workspace updates from the watcher
+- Let Pi, OpenCode, Claude Code, or Codex start a turn on workspace updates from the watcher
 - Claim a task to one active MCP session, so only that session can close it while others message the owner
 - Read an owner's progress notes on a task without changing its original text
 

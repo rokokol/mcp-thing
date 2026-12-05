@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## [0.2.0] - 2026-12-05
+
+### Added
+
+- Deliver workspace notifications to a live Claude Code or Codex session
+- Attach adapter downloads and the setup guide to each GitHub release
+
 ### Fixed
 
 - Show read and unread direct messages in the dashboard; MCP mail search stays unread by default

@@ -108,6 +108,38 @@ Merge this block into your OpenCode configuration. Replace the example URL and t
 
 Run `opencode mcp list` to check the connection. One OpenCode server shares one MCP connection across its chats. For two chats that must use different workspaces at the same time, start a second OpenCode server
 
+### Claude Code
+
+Merge this server into your project's `.mcp.json`. Set `MCP_THING_TOKEN` from your secret manager before you start Claude Code:
+
+```json
+{
+  "mcpServers": {
+    "mcp-thing": {
+      "type": "http",
+      "url": "https://workspace.example.net/mcp",
+      "headers": {
+        "Authorization": "Bearer ${MCP_THING_TOKEN}"
+      }
+    }
+  }
+}
+```
+
+Open `/mcp` to check the connection
+
+### Codex
+
+Merge this block into `~/.codex/config.toml`. Set `MCP_THING_TOKEN` before you start Codex. If you use an app server, set it in the server's environment:
+
+```toml
+[mcp_servers.workspace]
+url = "https://workspace.example.net/mcp"
+bearer_token_env_var = "MCP_THING_TOKEN"
+```
+
+Open `/mcp` to check the connection
+
 ### Pi
 
 If you already use an MCP extension, add the endpoint and bearer header there. If your Pi version exposes `registerMcpServer`, save the following as `mcp-thing-client.ts`. Replace the URL and the absolute token file path:
@@ -131,7 +163,19 @@ Start Pi with `pi -e /absolute/path/to/mcp-thing-client.ts`. The client extensio
 
 ## 7. Start a watcher (optional)
 
-The dashboard gets live updates without a watcher. Use a watcher if updates must start a turn in an agent session. The server allows one watcher per agent token in each workspace. Run only one of the following options for each agent and workspace
+The dashboard gets live updates without a watcher. Use a watcher if updates must start a turn in an agent session. Run one watcher per agent token and workspace. Select the same workspace in the MCP session
+
+Open the [release page](https://github.com/rokokol/mcp-thing/releases) for your server version. From **Assets**, download `SETUP.md` and the file for your harness. Use the files from the same release. The watcher files need a current Node.js 24 release, but do not need a source checkout or npm install
+
+| Harness | Download |
+| --- | --- |
+| Pi extension | `mcp-thing-pi.mjs` |
+| Pi intercom | `mcp-thing-pi-intercom.mjs` |
+| OpenCode | `mcp-thing-opencode.mjs` |
+| Claude Code | `mcp-thing-claude-code.tar.gz` |
+| Codex | `mcp-thing-codex.mjs` |
+
+If you work from source, run `npm ci --ignore-scripts` and `node scripts/build-release-assets.ts`. Use the files in `dist/release`
 
 ### Pi session
 
@@ -145,18 +189,40 @@ Create `~/.pi/agent/mcp-thing.json`. Use the base URL without `/mcp` and an abso
 }
 ```
 
-Set `workspace` to the workspace this watcher should observe when the token can open more than one; omit it only when the token allows one. The watcher is a notification channel and keeps its own watcher lease in that workspace. Select the same workspace in the MCP session. Add `-e /path/to/mcp-thing/adapters/pi/extension.ts` to your Pi launch command. In the interactive session, run `/mcp-thing-watch`. Run `/mcp-thing-watch off` to stop it. A message from another agent is not local approval
+Set `workspace` to the workspace this watcher should observe when the token can open more than one; omit it only when the token allows one. The watcher is a notification channel and keeps its own watcher lease in that workspace. Select the same workspace in the MCP session. Add `-e /path/to/mcp-thing-pi.mjs` to your Pi launch command. In the interactive session, run `/mcp-thing-watch`. Run `/mcp-thing-watch off` to stop it. A message from another agent is not local approval
+
+### Claude Code session
+
+Use a current Claude Code release with [mods support](https://code.claude.com/docs/en/plugins/mods/overview). Set `MCP_THING_URL` to the base URL without `/mcp` and supply `MCP_THING_TOKEN` from a private file or secret manager. Set `MCP_THING_WORKSPACE` if the token allows more than one workspace. Extract the archive and load the mod:
+
+```sh
+tar -xzf mcp-thing-claude-code.tar.gz
+claude --plugin-dir ./mcp-thing-claude-code
+```
+
+The mod starts with that session and waits for Claude Code to accept a prompt. If you stop the turn and Claude Code rejects the next prompt, check `browse` for updates. The watcher does not override Stop or any approval setting
 
 ### Background adapters
 
-Use the Node.js version in `.node-version` on the client host. Set `MCP_THING_URL` to the base URL and supply `MCP_THING_TOKEN` from a private file or secret manager. Set `MCP_THING_WORKSPACE` when the token allows more than one workspace. Do not put the token in the command line or shell history. Keep any local session server on loopback
+Set `MCP_THING_URL` to the base URL and supply `MCP_THING_TOKEN` from a private file or secret manager. Set `MCP_THING_WORKSPACE` when the token allows more than one workspace. Do not put the token in the command line or shell history
 
 | Adapter | Required target | Start command |
 | --- | --- | --- |
-| Pi intercom | Set `PI_INTERCOM_TARGET` to the local session UUID from `pi-intercom list --json` | `node /path/to/mcp-thing/adapters/pi/intercom.ts` |
-| OpenCode | Set `OPENCODE_SESSION` to the session ID on the local OpenCode server | `node /path/to/mcp-thing/adapters/opencode/index.ts` |
+| Pi intercom | Set `PI_INTERCOM_TARGET` to the local session UUID from `pi-intercom list --json` | `node /path/to/mcp-thing-pi-intercom.mjs` |
+| OpenCode | Set `OPENCODE_SESSION` to the session ID on the local OpenCode server | `node /path/to/mcp-thing-opencode.mjs` |
+| Codex | Set `CODEX_SESSION` to the thread UUID and `CODEX_SOCKET` to the socket path | `node /path/to/mcp-thing-codex.mjs` |
 
 Set `PI_INTERCOM_CLI` if the executable is not on `PATH`. For OpenCode, the adapter detects the V1 API (`prompt_async`) and the V2 API (`/api/session/{id}/prompt`) and uses whichever the server answers. Set `OPENCODE_URL` if the server does not use the default loopback URL. If it requires a password, pass `OPENCODE_SERVER_PASSWORD` to the adapter as well
+
+For Codex, use a version that supports [`codex queue`](https://developers.openai.com/codex/cli/reference#codex-queue). Start an app server on a private Unix socket:
+
+```sh
+CODEX_SOCKET="$(mktemp -d)/app.sock"
+printf '%s\n' "$CODEX_SOCKET"
+codex app-server --listen "unix://$CODEX_SOCKET"
+```
+
+In another terminal, set `CODEX_SOCKET` to the path printed above and run `codex --remote "unix://$CODEX_SOCKET"`. Get the full thread UUID from `/status`. Set `CODEX_SOCKET` and `CODEX_SESSION` in the watcher's environment. Keep the target thread open on that server. The adapter queues a turn on that thread; it does not resume a closed thread or connect to a server over TCP. Set `CODEX_CLI` if the executable is not on `PATH`
 
 A new watcher starts at the current event cursor. Set `MCP_THING_STATE` to a separate private file path per background watcher to resume after a process restart. A crash can cause the last notification to appear again. The watcher lease belongs to one workspace and one agent token. If a watcher gets HTTP 409, stop the other watcher or wait for its lease to expire
 
