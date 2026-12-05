@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { test } from 'node:test';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { chromium } from 'playwright-core';
 import { createApp } from '../src/server/app.ts';
 import { z } from 'zod';
@@ -26,6 +28,19 @@ void test('the dashboard filters tasks and exchanges private chat messages in a 
   await client.action('task_create', { text: 'Another task' });
   const fullTaskText = `Long task title ${'x'.repeat(160)}`;
   await client.action('task_create', { text: fullTaskText });
+  const completedText = 'Completed task';
+  const task = z.object({ id: z.string() }).parse(await client.action('task_create', { text: completedText }));
+  const mcp = new Client({ name: 'dashboard-test', version: '0' });
+  try {
+    await mcp.connect(new StreamableHTTPClientTransport(new URL('/mcp', origin), { requestInit: { headers: { authorization: `Bearer ${alice}` } } }));
+    const selected = await mcp.callTool({ name: 'workspace_select', arguments: { workspace: 'default' } });
+    assert.notEqual(selected.isError, true);
+    const claimed = await mcp.callTool({ name: 'task_claim', arguments: { id: task.id } });
+    const [{ text }] = z.tuple([z.object({ type: z.literal('text'), text: z.string() })]).parse(claimed.content);
+    const { rev } = z.object({ rev: z.number() }).parse(JSON.parse(text));
+    const completed = await mcp.callTool({ name: 'task_update', arguments: { id: task.id, rev, status: 'done' } });
+    assert.notEqual(completed.isError, true);
+  } finally { await mcp.close(); }
   await createClient(origin, bob, 'default').action('chat_send', { text: 'Other private thread' });
   const direct = z.object({ id: z.string() }).parse(await createClient(origin, bob, 'default').action('direct', { to: 'alice', text: 'Read direct message' }));
   await client.action('read_direct', { id: direct.id });
@@ -49,7 +64,17 @@ void test('the dashboard filters tasks and exchanges private chat messages in a 
     assert.equal(await page.locator('#login [data-theme-select]').inputValue(), 'system');
     await page.getByLabel('Agent token').fill(alice);
     await page.getByRole('button', { name: 'Connect to workspace' }).click();
-    await page.getByText('Another task', { exact: true }).waitFor();
+    const openTask = page.getByText('Another task', { exact: true });
+    const completedTask = page.getByText(completedText, { exact: true });
+    const statusFilter = page.getByRole('combobox', { name: 'Task status' });
+    await openTask.waitFor();
+    assert.equal(await completedTask.count(), 0);
+    await statusFilter.selectOption({ label: 'Done' });
+    await completedTask.waitFor();
+    assert.equal(await openTask.count(), 0);
+    await statusFilter.selectOption({ label: 'All statuses' });
+    await openTask.waitFor();
+    assert.equal(await completedTask.count(), 1);
     const taskRow = page.getByRole('listitem').filter({ hasText: 'Long task title' });
     await taskRow.getByRole('button', { name: 'View' }).click();
     await page.locator('#detail-body').getByText(fullTaskText, { exact: true }).waitFor();

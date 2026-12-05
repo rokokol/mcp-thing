@@ -447,8 +447,7 @@ async function loadPage() {
   const { section, page } = selection;
   const query = el('query').value.trim();
   const status = section === 'tasks' ? el('filter').value : '';
-  const openOnly = status === 'active';
-  const statusFilter = status && !openOnly ? status : '';
+  const taskFilter = status && status !== 'active' ? { status } : { active: status === 'active' };
   el('items').setAttribute('aria-busy', 'true');
   setError();
   try {
@@ -457,7 +456,11 @@ async function loadPage() {
       if (session === active && !signal.aborted) renderAgents(agents, active);
       return;
     }
-    const result = await active.client.action('browse', { section, page, query, size: Number(el('size').value), ...(statusFilter && { status: statusFilter }), ...(openOnly && { active: true }), ...(section === 'messages' ? { unread: false } : {}) }, signal);
+    const result = await active.client.action('browse', {
+      section, page, query, size: Number(el('size').value),
+      ...(section === 'tasks' && taskFilter),
+      ...(section === 'messages' ? { unread: false } : {}),
+    }, signal);
     if (session !== active || signal.aborted) return;
     const view = parseResponse(browse, result);
     const items = parseResponse(rowSchemas[section].array(), view.items);
