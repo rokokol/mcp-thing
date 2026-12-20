@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { copyFile, cp, mkdir, mkdtempDisposable } from 'node:fs/promises';
+import { copyFile, cp, mkdir, mkdtempDisposable, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,6 +8,8 @@ import { build } from 'esbuild';
 
 const adapters = new URL('../adapters/', import.meta.url);
 const setup = new URL('../SETUP.md', import.meta.url);
+const compose = new URL('../compose.yaml', import.meta.url);
+const version = new URL('../VERSION', import.meta.url);
 const run = promisify(execFile);
 
 export async function buildReleaseAssets(output: string): Promise<void> {
@@ -34,7 +36,13 @@ export async function buildReleaseAssets(output: string): Promise<void> {
     logLevel: 'warning',
   })));
   await run('tar', ['-czf', join(output, `${pluginName}.tar.gz`), '-C', scratch.path, pluginName]);
-  await copyFile(setup, join(output, 'SETUP.md'));
+  const guide = await readFile(setup, 'utf8');
+  if (!guide.includes('@VERSION@')) throw new Error('SETUP.md must contain @VERSION@ for release rendering');
+  const releaseVersion = (await readFile(version, 'utf8')).trim();
+  await Promise.all([
+    copyFile(compose, join(output, 'compose.yaml')),
+    writeFile(join(output, 'SETUP.md'), guide.replaceAll('@VERSION@', releaseVersion)),
+  ]);
 }
 
 if (import.meta.main) await buildReleaseAssets(fileURLToPath(new URL('../dist/release/', import.meta.url)));

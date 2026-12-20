@@ -6,14 +6,23 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { buildReleaseAssets } from '../scripts/build-release-assets.ts';
 
-void test('the release contains a matching setup guide and standalone downloads for each harness', { timeout: 15_000 }, async () => {
+void test('the release contains a matching setup guide, pinned Compose file, and standalone harness downloads', { timeout: 15_000 }, async () => {
   await using scratch = await mkdtempDisposable(join(tmpdir(), 'mcp-thing-assets-'));
   const output = join(scratch.path, 'assets');
   await buildReleaseAssets(output);
   const files = await readdir(output);
   const guide = await readFile(join(output, 'SETUP.md'), 'utf8');
-  assert.equal(guide, await readFile(new URL('../SETUP.md', import.meta.url), 'utf8'));
-  assert.deepEqual(files.sort(), ['SETUP.md', 'mcp-thing-claude-code.tar.gz', 'mcp-thing-codex.mjs', 'mcp-thing-opencode.mjs', 'mcp-thing-pi-intercom.mjs', 'mcp-thing-pi.mjs']);
+  const compose = await readFile(join(output, 'compose.yaml'), 'utf8');
+  const releaseTag = `v${(await readFile(new URL('../VERSION', import.meta.url), 'utf8')).trim()}`;
+  assert.deepEqual(files.sort(), ['SETUP.md', 'compose.yaml', 'mcp-thing-claude-code.tar.gz', 'mcp-thing-codex.mjs', 'mcp-thing-opencode.mjs', 'mcp-thing-pi-intercom.mjs', 'mcp-thing-pi.mjs']);
+  assert.equal(compose, await readFile(new URL('../compose.yaml', import.meta.url), 'utf8'));
+  assert.match(compose, /image:.*MCP_THING_VERSION/);
+  assert.doesNotMatch(compose, /^\s+build:/m);
+  assert.ok(guide.includes(`export MCP_THING_VERSION="${releaseTag}"`));
+  assert.ok(guide.includes(`/releases/download/${releaseTag}/compose.yaml`));
+  assert.ok(guide.includes(`/releases/download/${releaseTag}/SETUP.md`));
+  assert.doesNotMatch(guide, /@VERSION@/);
+  assert.equal(guide, await readFile(new URL('../SETUP.md', import.meta.url), 'utf8').then((text) => text.replaceAll('@VERSION@', releaseTag.slice(1))));
   for (const file of files.filter((name) => name !== 'SETUP.md')) {
     assert.ok(guide.includes('`' + file + '`'), `No download instructions for ${file}`);
     if (file.endsWith('.mjs')) {

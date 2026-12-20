@@ -1,6 +1,6 @@
 services:
   mcp-thing:
-    build: .
+    image: "ghcr.io/rokokol/mcp-thing:${MCP_THING_VERSION:?Set MCP_THING_VERSION to a published tag}"
     ports:
       - "127.0.0.1:8787:8787"
     environment:

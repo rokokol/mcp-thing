@@ -1,6 +1,7 @@
 *
 !VERSION
 !SETUP.md
+!compose.yaml
 !package.json
 !package-lock.json
 !tsconfig.json

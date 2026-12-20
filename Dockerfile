@@ -10,7 +10,7 @@ COPY scripts/ scripts/
 RUN npm run build
 
 FROM build AS verify
-COPY tsconfig.json eslint.config.mjs SETUP.md ./
+COPY tsconfig.json eslint.config.mjs SETUP.md compose.yaml ./
 COPY adapters/ adapters/
 COPY tests/ tests/
 RUN npm run check

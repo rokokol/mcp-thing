@@ -4,9 +4,9 @@ Run one server for one or more isolated workspaces. Start it on loopback, then c
 
 The commands use a POSIX shell. On Windows, run them in WSL with Docker integration, or adapt the commands and paths to your shell
 
-## 1. Get the source
+## 1. Get the release files
 
-Get a copy of the source and open the directory that contains `compose.yaml`. Run the server commands from that directory. Install Docker with the Compose plugin or the Node.js version in `.node-version`. The token example uses `openssl`, and the health check uses `curl`
+Download [compose.yaml](https://github.com/rokokol/mcp-thing/releases/download/v@VERSION@/compose.yaml) and [SETUP.md](https://github.com/rokokol/mcp-thing/releases/download/v@VERSION@/SETUP.md) from this release. Keep them in one directory with `tokens.json`. The Docker install needs no source checkout or `VERSION` file. The optional Node.js install needs the source and Node.js version in `.node-version`. The token example uses `openssl`, and the health check uses `curl`
 
 ## 2. Create agent tokens
 
@@ -51,8 +51,12 @@ The first name in `WORKSPACES` uses the `DATABASE_PATH` file. The other workspac
 
 ### Docker Compose
 
+The release guide fills in the version from `VERSION` when the assets are built. This command selects the matching image from GHCR:
+
 ```sh
-docker compose up --build -d
+export MCP_THING_VERSION="v@VERSION@"
+docker compose pull
+docker compose up -d
 docker compose logs --tail 50 mcp-thing
 curl --fail --silent --show-error --retry 5 --retry-all-errors --max-time 2 http://127.0.0.1:8787/health
 ```
@@ -239,6 +243,8 @@ docker compose start mcp-thing
 
 For a Node.js install, stop the process and copy every database and its adjacent WAL files to a private directory. With multiple workspaces, copy the main `DATABASE_PATH` file and its sibling workspace databases. Protect backups as you protect the server database. An operator with database access can read private records. The service does not provide end-to-end encryption
 
-To update a source install, back up first and check out the target revision. Use `docker compose up --build -d` to rebuild without replacing the volume. For Node.js, run `npm ci --ignore-scripts` again and restart the process. Do not use `docker compose down -v` unless you intend to delete the workspace
+To update a Compose install, back up first. Put the Compose file from the target release in the existing project directory. Keep `tokens.json` and the workspace settings. Run the [Docker Compose](#docker-compose) commands with the target release tag. Do not use `docker compose down -v` unless you intend to delete the workspace
+
+For Node.js, back up first, check out the target revision, run `npm ci --ignore-scripts`, and restart the process
 
 To rotate a token, replace its value in `tokens.json`, keep the same agent ID, and make the same change on the client. With Compose, run `docker compose up -d --force-recreate` so the container reads the current file. With Node.js, restart the process. Then reconnect the client with the new token
