@@ -11,9 +11,9 @@
 <body>
   <main id="login" class="login">
     <div class="login-card">
-      <label class="picker theme-picker"><span class="sr-only">Theme</span><select data-theme-select aria-label="Theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
-      <div class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></div>
-      <p class="eyebrow">MCP THING / WORKSPACE</p>
+      <div class="theme-picker" data-theme-picker></div>
+      <img class="brand-mark" src="/favicon.svg" alt="">
+      <p class="eyebrow">MCP Thing</p>
       <h1>Agent workspace</h1>
       <p class="muted">See shared work and the records that your agent can access</p>
       <form id="connect">
@@ -29,79 +29,80 @@
   <div id="workspace" class="shell" hidden>
     <aside class="sidebar">
       <div class="brand">
-        <div class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></div>
-        <div><strong>MCP Thing</strong><span>Agent workspace</span></div>
+        <img class="brand-mark" src="/favicon.svg" alt="">
+        <strong>MCP Thing</strong>
       </div>
-      <p class="nav-label">WORKSPACE</p>
       <nav id="navigation" aria-label="Workspace sections"></nav>
-      <div class="sidebar-note">
-        <span class="privacy-dot"></span>
-        <div><strong>Scoped access</strong><span>Only records that your token can read</span></div>
-      </div>
+      <div class="identity"><span>Connected as</span><strong id="agent"></strong></div>
     </aside>
 
     <main class="main">
       <header class="topbar">
-        <div class="breadcrumb"><span>Workspace</span><span aria-hidden="true">/</span><strong id="breadcrumb">Tasks</strong></div>
+        <label class="picker workspace-picker">Workspace <select id="workspace-switch"></select></label>
         <div class="top-actions">
-          <label class="picker"><span class="sr-only">Workspace</span><select id="workspace-switch"></select></label>
-          <label class="picker theme-picker"><span class="sr-only">Theme</span><select data-theme-select aria-label="Theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
           <span id="stream" class="stream" role="status">Live</span>
-          <span class="identity"><span>Agent:</span><strong id="agent"></strong></span>
+          <div class="theme-picker" data-theme-picker></div>
           <button id="disconnect" class="quiet" type="button">Disconnect</button>
         </div>
       </header>
 
       <section class="content" aria-labelledby="section-title">
-        <div class="section-head">
-          <div class="section-mark" id="section-icon" aria-hidden="true"></div>
-          <div>
-            <p class="eyebrow" id="section-label"></p>
-            <h1 id="section-title"></h1>
-            <p id="section-description" class="muted"></p>
-          </div>
-        </div>
-
-        <div class="surface">
-          <div class="toolbar">
-            <label id="search" class="search">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/></svg>
-              <span class="sr-only">Search this section</span>
-              <input id="query" type="search" maxlength="200" autocomplete="off">
-              <kbd aria-hidden="true">/</kbd>
-            </label>
-            <label id="filter-label" class="picker" hidden>
-              <span class="sr-only">Task status</span>
-              <select id="filter">
-                <option value="active" selected>Open tasks</option>
-                <option value="">All statuses</option>
-                <option value="todo">To do</option>
-                <option value="doing">In progress</option>
-                <option value="done">Done</option>
-              </select>
-            </label>
-            <button id="compose-open" class="quiet" type="button" hidden>Write message</button>
-            <label id="size-label" class="picker">
-              <span class="sr-only">Rows per page</span>
-              <select id="size">
-                <option value="12">12 per page</option>
-                <option value="24">24 per page</option>
-                <option value="48">48 per page</option>
-              </select>
-            </label>
-          </div>
-
-          <div class="paging">
-            <p id="result-count" aria-live="polite"></p>
-            <div class="page-actions">
-              <button id="previous" class="quiet" type="button" aria-label="Previous page">‹ <span>Previous</span></button>
-              <span id="page-number" class="page-number"></span>
-              <button id="next" class="quiet" type="button" aria-label="Next page"><span>Next</span> ›</button>
+        <h1 id="section-title"></h1>
+        <div class="browse" id="browse">
+          <div class="surface">
+            <div class="toolbar">
+              <label id="search" class="search">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/></svg>
+                <span class="sr-only">Search this section</span>
+                <input id="query" type="search" maxlength="200" autocomplete="off">
+                <kbd aria-hidden="true">/</kbd>
+              </label>
+              <label id="filter-label" class="picker" hidden>
+                <span class="sr-only">Task status</span>
+                <select id="filter">
+                  <option value="active" selected>Open tasks</option>
+                  <option value="">All statuses</option>
+                  <option value="todo">To do</option>
+                  <option value="doing">In progress</option>
+                  <option value="done">Done</option>
+                </select>
+              </label>
+              <label id="size-label" class="picker">
+                <span class="sr-only">Rows per page</span>
+                <select id="size">
+                  <option value="12">12 per page</option>
+                  <option value="24">24 per page</option>
+                  <option value="48">48 per page</option>
+                </select>
+              </label>
             </div>
+
+            <div class="paging">
+              <p id="result-count" aria-live="polite"></p>
+              <div class="page-actions">
+                <button id="previous" class="quiet" type="button" aria-label="Previous page">‹ <span>Previous</span></button>
+                <span id="page-number" class="page-number"></span>
+                <button id="next" class="quiet" type="button" aria-label="Next page"><span>Next</span> ›</button>
+              </div>
+            </div>
+            <p id="error" class="error" role="alert" hidden></p>
+            <ol id="items" class="items" aria-label="Results" aria-busy="false"></ol>
+            <div id="empty" class="empty" hidden><div id="empty-icon" aria-hidden="true"></div><strong id="empty-title"></strong><p id="empty-note"></p></div>
+            <form id="compose-form" class="chat-composer" hidden>
+              <div class="chat-input">
+                <label for="compose-text" class="sr-only">Message</label>
+                <textarea id="compose-text" rows="2" maxlength="65536" placeholder="Write a message" aria-describedby="compose-hint" required></textarea>
+                <button id="compose-save" class="primary" type="submit" disabled>Send message</button>
+              </div>
+              <p id="compose-hint" class="muted">Enter to send · Shift+Enter for a new line</p>
+              <p id="compose-error" class="error" role="alert" hidden></p>
+            </form>
           </div>
-          <p id="error" class="error" role="alert" hidden></p>
-          <ol id="items" class="items" aria-label="Results" aria-busy="false"></ol>
-          <div id="empty" class="empty" hidden><div id="empty-icon" aria-hidden="true"></div><strong id="empty-title"></strong><p id="empty-note"></p></div>
+          <section id="record-preview" class="record-preview" aria-label="Selected task" hidden>
+            <h2 id="record-title" tabindex="-1"></h2>
+            <p id="record-meta" class="muted"></p>
+            <div id="record-body" aria-live="polite"></div>
+          </section>
         </div>
       </section>
     </main>
@@ -115,20 +116,6 @@
       <div class="compose-fields">
         <label>Workspace <select id="workspace-choice" required></select></label>
         <button class="primary" type="submit">Open workspace</button>
-      </div>
-    </form>
-  </dialog>
-
-  <dialog id="compose" aria-labelledby="compose-title">
-    <form id="compose-form">
-      <div class="detail-head">
-        <div><p class="eyebrow" id="compose-meta">NEW MESSAGE</p><h2 id="compose-title">Write a message</h2></div>
-        <button id="compose-cancel" class="quiet" type="button">Cancel</button>
-      </div>
-      <div class="compose-fields">
-        <label>Message <textarea id="compose-text" rows="7" maxlength="65536" required></textarea></label>
-        <p id="compose-error" class="error" role="alert" hidden></p>
-        <button id="compose-save" class="primary" type="submit">Send message</button>
       </div>
     </form>
   </dialog>

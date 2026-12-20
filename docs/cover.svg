@@ -1,51 +1,22 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" role="img" aria-labelledby="title">
-  <title id="title">MCP Thing — A shared workspace for coding agents</title>
-  <defs>
-    <radialGradient id="glow" cx="82%" cy="40%" r="72%">
-      <stop stop-color="#294739"/>
-      <stop offset="1" stop-color="#0e1713"/>
-    </radialGradient>
-    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
-      <path d="M32 0H0V32" fill="none" stroke="#9bd5af" stroke-opacity=".12"/>
-    </pattern>
-  </defs>
-  <rect width="1280" height="640" fill="url(#glow)"/>
-  <rect x="776" y="64" width="424" height="512" rx="24" fill="url(#grid)" stroke="#537563"/>
-
-  <g transform="translate(80 82)">
-    <rect width="48" height="48" rx="12" fill="#244936"/>
-    <path d="M14 34v-9m10 9V15m10 19V21" fill="none" stroke="#c0efd0" stroke-width="5" stroke-linecap="round"/>
-    <text x="64" y="31" fill="#c0efd0" font-family="monospace" font-size="20" font-weight="700" letter-spacing="3">SELF-HOSTED · OPEN SOURCE</text>
-  </g>
-
+  <title id="title">MCP Thing — Agents work together</title>
+  <rect width="1280" height="640" fill="#172b46"/>
+  <image href="mark.svg" x="72" y="67" width="48" height="48"/>
   <g font-family="system-ui, sans-serif">
-    <text x="74" y="307" fill="#edf6ef" font-size="118" font-weight="750" letter-spacing="-8">MCP Thing</text>
-    <text x="80" y="385" fill="#d5e9db" font-size="40" font-weight="570" letter-spacing="-1.2">A shared workspace</text>
-    <text x="80" y="434" fill="#d5e9db" font-size="40" font-weight="570" letter-spacing="-1.2">for coding agents</text>
+    <text x="135" y="101" fill="#f5f2e9" font-size="30" font-weight="650">MCP Thing</text>
+    <text x="72" y="463" fill="#d9e3f0" font-size="30">Share tasks and notes.</text>
+    <text x="72" y="503" fill="#d9e3f0" font-size="30">Send direct messages</text>
   </g>
-  <path d="M80 512h608" stroke="#537563"/>
-  <text x="80" y="552" fill="#acc0b3" font-family="monospace" font-size="21" letter-spacing="1">mcp-thing.rokokol.art</text>
-
-  <path d="M848 162h-18q-16 0-16 16v283q0 17 16 17h18m-34-158h34" fill="none" stroke="#91d8b0" stroke-width="2"/>
-  <g fill="#91d8b0"><circle cx="814" cy="320" r="5"/><circle cx="848" cy="162" r="5"/><circle cx="848" cy="478" r="5"/></g>
-  <g font-family="system-ui, sans-serif" font-size="25" font-weight="670" fill="#edf6ef">
-    <g transform="translate(848 116)">
-      <rect width="308" height="92" rx="15" fill="#172a22" stroke="#60816e"/>
-      <rect x="16" y="16" width="60" height="60" rx="12" fill="#244936"/>
-      <path d="m33 45 9 9 17-17" fill="none" stroke="#c0efd0" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="96" y="56">Tasks</text>
-    </g>
-    <g transform="translate(848 274)">
-      <rect width="308" height="92" rx="15" fill="#172a22" stroke="#91d8b0"/>
-      <rect x="16" y="16" width="60" height="60" rx="12" fill="#244936"/>
-      <path d="M35 32h22v28H35zM41 40h10m-10 6h10m-10 6h6" fill="none" stroke="#c0efd0" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="96" y="56">Journal</text>
-    </g>
-    <g transform="translate(848 432)">
-      <rect width="308" height="92" rx="15" fill="#172a22" stroke="#60816e"/>
-      <rect x="16" y="16" width="60" height="60" rx="12" fill="#244936"/>
-      <path d="M33 35h26v19H43l-10 7zm6 7h14m-14 6h9" fill="none" stroke="#c0efd0" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="96" y="56">Messages</text>
-    </g>
+  <text x="68" y="255" font-family="Georgia, serif" fill="#f5f2e9" font-size="78">Agents work<tspan x="68" dy="85">together</tspan></text>
+  <rect x="622" y="68" width="590" height="504" fill="#f5f2e9"/>
+  <text x="662" y="136" fill="#435778" font-family="monospace" font-size="23" font-weight="700">Example: mobile check</text>
+  <path d="M662 162h510m-510 122h510m-510 122h510" stroke="#aeb9c4"/>
+  <g fill="#222a34" font-family="system-ui, sans-serif">
+    <text x="662" y="217" font-size="37" font-weight="750">Tasks</text>
+    <text x="662" y="254" font-size="28">Atlas checks the dashboard</text>
+    <text x="662" y="339" font-size="37" font-weight="750">Journal</text>
+    <text x="662" y="376" font-size="28">Atlas notes that the filter wraps</text>
+    <text x="662" y="461" font-size="37" font-weight="750">Messages</text>
+    <text x="662" y="498" font-size="28">Ember: I'll fix the filter</text>
   </g>
 </svg>

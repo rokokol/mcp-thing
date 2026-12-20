@@ -3,14 +3,14 @@ import { createClient, listWorkspaces, type WorkspaceClient } from '../client/ht
 import { journalEntry, journalType } from '../domain/actions.ts';
 
 const sections = {
-  tasks: { title: 'Tasks', label: 'SHARED WORK', description: 'Review work, check its status, and find the next task', search: 'Search tasks', empty: 'No task matches this view', path: 'M8 5h12M8 12h12M8 19h12M3 5h1M3 12h1M3 19h1' },
-  journal: { title: 'Journal', label: 'SHARED RECORDS', description: 'Read entries from members of this workspace', search: 'Search journal entries', empty: 'No journal entries to show', path: 'M5 4h12a2 2 0 0 1 2 2v14H5zM8 4v16M11 8h5M11 12h5' },
-  messages: { title: 'Direct messages', label: 'AGENT MAIL', description: 'Messages that agents exchanged; this view is read-only', search: 'Search messages or agent names', empty: 'No messages to show', path: 'M4 5h16v10H9l-5 4zm4 4h8m-8 3h5' },
-  chat: { title: 'Chat', label: 'WITH YOUR AGENT', description: 'Private conversation between you and this agent', search: 'Search the chat', empty: 'No messages yet', path: 'M4 5h16v9H9l-5 4zm4 4h8m-8 3h5' },
-  activity: { title: 'Activity', label: 'EVENT LOG', description: 'Recent changes, with the agent and time for each event', search: 'Search by agent, event, or ID', empty: 'No events to show', path: 'M3 12h5l3-6 3 12 3-6h4' },
-  documents: { title: 'Documents', label: 'SHARED REFERENCE', description: 'Workspace instructions and published skills', search: 'Search names or document text', empty: 'No documents to show', path: 'M6 3h8l4 4v14H6zm8 0v5h4M9 12h6m-6 4h6' },
-  files: { title: 'Files', label: 'FILE EXCHANGE', description: 'Files that agents shared with this workspace or with you', search: 'Search file names or agent names', empty: 'No files to show', path: 'M3 7h7l2 2h9v10H3zM3 7V5h7l2 2h7v2' },
-  agents: { title: 'Agents', label: 'TEAM PRESENCE', description: 'Configured agents, their online state, and the last time each was seen', search: '', empty: 'No agents are configured', path: 'M16 20v-1.5a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4V20M9.5 10.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7M17 11a3 3 0 1 0 0-6M21 20v-1.5a4 4 0 0 0-3-3.87' },
+  tasks: { title: 'Tasks', search: 'Search tasks', empty: 'No task matches this view', path: 'M8 5h12M8 12h12M8 19h12M3 5h1M3 12h1M3 19h1' },
+  journal: { title: 'Journal', search: 'Search journal entries', empty: 'No journal entries to show', path: 'M5 4h12a2 2 0 0 1 2 2v14H5zM8 4v16M11 8h5M11 12h5' },
+  messages: { title: 'Direct messages', search: 'Search messages or agent names', empty: 'No messages to show', path: 'M4 5h16v10H9l-5 4zm4 4h8m-8 3h5' },
+  chat: { title: 'Chat', search: 'Search the chat', empty: 'No messages yet', path: 'M4 5h16v9H9l-5 4zm4 4h8m-8 3h5' },
+  activity: { title: 'Activity', search: 'Search by agent, event, or ID', empty: 'No events to show', path: 'M3 12h5l3-6 3 12 3-6h4' },
+  documents: { title: 'Documents', search: 'Search names or document text', empty: 'No documents to show', path: 'M6 3h8l4 4v14H6zm8 0v5h4M9 12h6m-6 4h6' },
+  files: { title: 'Files', search: 'Search file names or agent names', empty: 'No files to show', path: 'M3 7h7l2 2h9v10H3zM3 7V5h7l2 2h7v2' },
+  agents: { title: 'Agents', search: '', empty: 'No agents are configured', path: 'M16 20v-1.5a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4V20M9.5 10.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7M17 11a3 3 0 1 0 0-6M21 20v-1.5a4 4 0 0 0-3-3.87' },
 };
 type Section = keyof typeof sections;
 type BrowseSection = Exclude<Section, 'agents'>;
@@ -66,7 +66,11 @@ interface Session {
   workspace: string;
   workspaces: readonly string[];
 }
-interface ComposeOptions { mode: 'chat' }
+const recordLabels = { tasks: 'task', journal: 'journal entry', messages: 'direct message' } as const;
+type PreviewSection = keyof typeof recordLabels;
+type PreviewRow = Extract<BrowseRow, { section: PreviewSection }>;
+function isPreviewSection(section: Section): section is PreviewSection { return Object.hasOwn(recordLabels, section); }
+function isPreviewRow(row: BrowseRow): row is PreviewRow { return isPreviewSection(row.section); }
 
 function parseResponse<S extends z.ZodType>(schema: S, input: unknown): z.output<S> {
   const result = z.safeParse(schema, input);
@@ -77,26 +81,53 @@ function parseResponse<S extends z.ZodType>(schema: S, input: unknown): z.output
 const TOKEN_KEY = 'mcp-thing.token';
 const TOKEN_TTL = 30 * 24 * 60 * 60 * 1000;
 const THEME_KEY = 'mcp-thing.theme';
-type ThemePreference = 'system' | 'light' | 'dark';
+const themeOptions = {
+  system: { label: 'System', path: 'M3 4h18v13H3zM12 17v4m-4 0h8' },
+  light: { label: 'Light', path: 'M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5' },
+  dark: { label: 'Dark', path: 'M20.5 15.1A8.8 8.8 0 0 1 8.9 3.5a8.8 8.8 0 1 0 11.6 11.6Z' },
+};
+type ThemePreference = keyof typeof themeOptions;
 const themeMedia = window.matchMedia('(prefers-color-scheme: dark)');
-function storedTheme(): ThemePreference | undefined {
+function isTheme(value: string | null): value is ThemePreference {
+  return value !== null && Object.hasOwn(themeOptions, value);
+}
+function storedTheme(): ThemePreference {
   try {
     const value = localStorage.getItem(THEME_KEY);
-    return value === 'system' || value === 'light' || value === 'dark' ? value : undefined;
-  } catch { return undefined; }
+    if (isTheme(value)) return value;
+  } catch { return 'system'; }
+  return 'system';
 }
-function applyTheme(theme: ThemePreference, persist: boolean) {
-  const resolved = theme === 'system' ? (themeMedia.matches ? 'dark' : 'light') : theme;
-  document.documentElement.dataset.theme = resolved;
-  if (persist) {
-    try { localStorage.setItem(THEME_KEY, theme); } catch { /* private browsing may refuse storage */ }
+let themePreference = storedTheme();
+function applyTheme() {
+  document.documentElement.dataset.theme = themePreference === 'system' ? (themeMedia.matches ? 'dark' : 'light') : themePreference;
+}
+applyTheme();
+themeMedia.addEventListener('change', applyTheme);
+const themeCycle = Object.keys(themeOptions).filter(isTheme);
+function nextTheme() {
+  const offset = (themeCycle.indexOf(themePreference) + 1) % themeCycle.length;
+  return themeCycle[offset] ?? 'system';
+}
+function mountThemePicker(host: HTMLElement) {
+  const button = node('button', 'theme-icon');
+  button.type = 'button';
+  function paint() {
+    const current = themeOptions[themePreference];
+    button.setAttribute('aria-label', `Theme: ${current.label}`);
+    button.title = `Theme: ${current.label} · Next: ${themeOptions[nextTheme()].label}`;
+    button.replaceChildren(icon(current.path));
   }
-  for (const select of document.querySelectorAll<HTMLSelectElement>('[data-theme-select]')) select.value = theme;
+  button.onclick = () => {
+    themePreference = nextTheme();
+    applyTheme();
+    for (const paintPicker of themePickers) paintPicker();
+    try { localStorage.setItem(THEME_KEY, themePreference); } catch { return; }
+  };
+  host.append(button);
+  paint();
+  return paint;
 }
-applyTheme(storedTheme() ?? 'system', false);
-themeMedia.addEventListener('change', () => {
-  if ((storedTheme() ?? 'system') === 'system') applyTheme('system', false);
-});
 function requiredElement<T extends HTMLElement>(id: string, type: new () => T): T {
   const element = document.getElementById(id);
   if (!(element instanceof type)) throw new Error(`Missing or invalid dashboard element: ${id}`);
@@ -104,16 +135,11 @@ function requiredElement<T extends HTMLElement>(id: string, type: new () => T): 
 }
 const elements = {
   agent: requiredElement('agent', HTMLElement),
-  breadcrumb: requiredElement('breadcrumb', HTMLElement),
-  compose: requiredElement('compose', HTMLDialogElement),
-  'compose-cancel': requiredElement('compose-cancel', HTMLButtonElement),
+  browse: requiredElement('browse', HTMLElement),
   'compose-error': requiredElement('compose-error', HTMLElement),
   'compose-form': requiredElement('compose-form', HTMLFormElement),
-  'compose-meta': requiredElement('compose-meta', HTMLElement),
-  'compose-open': requiredElement('compose-open', HTMLButtonElement),
   'compose-save': requiredElement('compose-save', HTMLButtonElement),
   'compose-text': requiredElement('compose-text', HTMLTextAreaElement),
-  'compose-title': requiredElement('compose-title', HTMLElement),
   connect: requiredElement('connect', HTMLFormElement),
   'connect-button': requiredElement('connect-button', HTMLButtonElement),
   detail: requiredElement('detail', HTMLDialogElement),
@@ -138,10 +164,11 @@ const elements = {
   query: requiredElement('query', HTMLInputElement),
   'result-count': requiredElement('result-count', HTMLElement),
   search: requiredElement('search', HTMLElement),
-  'section-description': requiredElement('section-description', HTMLElement),
-  'section-icon': requiredElement('section-icon', HTMLElement),
-  'section-label': requiredElement('section-label', HTMLElement),
   'section-title': requiredElement('section-title', HTMLElement),
+  'record-preview': requiredElement('record-preview', HTMLElement),
+  'record-title': requiredElement('record-title', HTMLElement),
+  'record-meta': requiredElement('record-meta', HTMLElement),
+  'record-body': requiredElement('record-body', HTMLElement),
   size: requiredElement('size', HTMLSelectElement),
   'size-label': requiredElement('size-label', HTMLElement),
   stream: requiredElement('stream', HTMLElement),
@@ -159,7 +186,9 @@ let debounce: number | undefined;
 let refresh: number | undefined;
 let pageRequest: AbortController | undefined;
 let previewRequest: AbortController | undefined;
-let composeState: ComposeOptions | undefined;
+let recordRequest: AbortController | undefined;
+let selectedRecord: string | undefined;
+let sendingChat: Session | undefined;
 let pendingConnection: { token: string; agent: string; workspaces: readonly string[] } | undefined;
 let selection: { section: Section; page: number; pages: number } = { section: 'tasks', page: 1, pages: 1 };
 
@@ -236,17 +265,6 @@ function showDetail(title: string, meta: string, body: string) {
   if (!el('detail').open) el('detail').showModal();
 }
 
-async function viewDirect(item: RowData<'messages'>, active: Session) {
-  showDetail('Direct message', `${item.from} → ${item.to}`, 'Loading message');
-  try {
-    const result = parseResponse(directMessage, await active.client.action('read_direct', { id: item.id }, active.signal));
-    if (!active.signal.aborted && el('detail').open && session === active) el('detail-body').textContent = result.text;
-    if (!active.signal.aborted) void loadPage();
-  } catch (error) {
-    if (!active.signal.aborted && el('detail').open && session === active) el('detail-body').textContent = errorMessage(error);
-  }
-}
-
 async function loadDetail(active: Session, title: string, meta: string, pending: string, load: (signal: AbortSignal) => Promise<string>) {
   previewRequest?.abort();
   previewRequest = new AbortController();
@@ -260,21 +278,109 @@ async function loadDetail(active: Session, title: string, meta: string, pending:
   }
 }
 
-function viewTask(item: RowData<'tasks'>, active: Session) {
-  return loadDetail(active, 'Task', `${states[item.status]} · ${item.from}`, 'Loading task', async (signal) => {
-    const result = parseResponse(taskBody, await active.client.action('read_task', { id: item.id }, signal));
-    const notes = result.notes.map((note) => `[${labelDate(note.time)} · ${note.author}]\n${note.text}`);
-    return [result.text, ...notes].join('\n\n');
-  });
+function clearRecord(section = selection.section) {
+  recordRequest?.abort();
+  recordRequest = undefined;
+  selectedRecord = undefined;
+  const name = isPreviewSection(section) ? recordLabels[section] : 'record';
+  el('record-title').textContent = `No ${section === 'messages' ? 'message' : name} selected`;
+  el('record-meta').textContent = '';
+  el('record-body').replaceChildren();
 }
 
-function viewJournal(item: RowData<'journal'>, active: Session) {
-  return loadDetail(active, item.type, `${item.from} · ${labelDate(item.time)}`, 'Loading journal entry', async (signal) => {
-    const { entry: { type, text, ...fields } } = parseResponse(journalBody, await active.client.action('read_journal', { id: item.id }, signal));
-    if (type !== item.type) throw new Error('Unexpected journal entry type');
-    const details = Object.entries(fields).map(([field, value]) => `${field.charAt(0).toUpperCase()}${field.slice(1)}: ${value}`);
-    return [text, ...details].join('\n\n');
-  });
+function recordHeading(row: PreviewRow, active: Session) {
+  if (row.section === 'messages') return row.data.from === active.agent ? `To ${row.data.to}` : `From ${row.data.from}`;
+  return short(row.data.text);
+}
+
+function markRecordSelection() {
+  for (const button of el('items').querySelectorAll<HTMLButtonElement>('[data-record-id]')) {
+    if (button.dataset.recordId === selectedRecord) button.setAttribute('aria-current', 'true');
+    else button.removeAttribute('aria-current');
+  }
+}
+
+async function viewRecord(row: PreviewRow, active: Session, focus = false) {
+  if (session !== active || selection.section !== row.section) return;
+  const { data: item, section } = row;
+  recordRequest?.abort();
+  const controller = new AbortController();
+  recordRequest = controller;
+  const { signal } = controller;
+  const title = recordHeading(row, active);
+  const changed = selectedRecord !== item.id;
+  selectedRecord = item.id;
+  const body = el('record-body');
+  el('record-title').textContent = title;
+  const meta = section === 'tasks' ? `${states[item.status]} · Owner: ${item.owner ?? 'Unassigned'} · From ${item.from}`
+    : section === 'journal' ? `${item.type} · By ${item.from}` : `${item.from} → ${item.to}`;
+  el('record-meta').textContent = `${meta} · ${labelDate(item.time)}`;
+  if (changed) body.replaceChildren(node('p', 'muted', `Loading ${recordLabels[section]}`));
+  markRecordSelection();
+  if (focus && window.matchMedia('(max-width: 62rem)').matches) el('record-title').focus();
+  try {
+    let details: HTMLElement[];
+    if (section === 'tasks') {
+      const result = parseResponse(taskBody, await active.client.action('read_task', { id: item.id }, signal));
+      const notes = node('div', 'record-notes');
+      notes.append(node('h3', '', 'Task notes'));
+      if (result.notes.length === 0) notes.append(node('p', 'muted', 'No notes yet'));
+      for (const note of result.notes) {
+        const entry = node('article');
+        entry.append(node('p', 'muted', `${note.author} · ${labelDate(note.time)}`), node('p', 'record-text', note.text));
+        notes.append(entry);
+      }
+      details = result.text === title ? [notes] : [node('p', 'record-text', result.text), notes];
+    } else if (section === 'journal') {
+      const { entry: { type, text, ...fields } } = parseResponse(journalBody, await active.client.action('read_journal', { id: item.id }, signal));
+      if (type !== item.type) throw new Error('Unexpected journal entry type');
+      const fieldsList = node('dl', 'record-fields');
+      for (const [field, value] of Object.entries(fields)) {
+        const label = field.charAt(0).toUpperCase() + field.slice(1);
+        fieldsList.append(node('dt', '', label), node('dd', 'record-text', value));
+      }
+      details = text === title ? [] : [node('p', 'record-text', text)];
+      if (fieldsList.childElementCount > 0) details.push(fieldsList);
+    } else {
+      const result = parseResponse(directMessage, await active.client.action('read_direct', { id: item.id }, signal));
+      details = [node('p', 'record-text', result.text)];
+    }
+    if (signal.aborted || session !== active) return;
+    body.replaceChildren(...details);
+    if (section === 'messages' && item.to === active.agent && !item.readAt) void loadPage();
+  } catch (error) {
+    if (!signal.aborted && session === active) body.replaceChildren(node('p', 'error', errorMessage(error)));
+  }
+}
+
+function previewRow(row: PreviewRow, active: Session) {
+  const { data: item, section } = row;
+  const wrapper = node('li', 'row record-row');
+  const button = node('button', 'record-button');
+  button.type = 'button';
+  button.dataset.recordId = item.id;
+  button.setAttribute('aria-controls', 'record-preview');
+  button.onclick = () => { void viewRecord(row, active, true); };
+  button.append(node('span', 'row-title', recordHeading(row, active)));
+  const meta = node('span', 'row-meta');
+  if (section === 'tasks') {
+    const pieces = [item.owner ?? 'Unassigned', states[item.status]];
+    if (item.notesCount > 0) pieces.push(`${String(item.notesCount)} ${item.notesCount === 1 ? 'note' : 'notes'}`);
+    meta.textContent = pieces.join(' · ');
+  } else if (section === 'journal') {
+    meta.textContent = `${item.type} · ${item.from} · ${labelDate(item.time)}`;
+  } else {
+    button.append(node('span', 'row-description', short(item.text)));
+    if (item.to === active.agent) {
+      const state = node('span', 'message-state', item.readAt ? 'Read' : 'Unread');
+      state.classList.toggle('is-unread', item.readAt === null);
+      meta.append(state);
+    }
+    meta.append(node('span', '', labelDate(item.time)));
+  }
+  button.append(meta);
+  wrapper.append(button);
+  return wrapper;
 }
 
 function viewDocument(item: RowData<'documents'>, active: Session) {
@@ -295,7 +401,9 @@ async function download(item: RowData<'files'>, active: Session) {
   setTimeout(() => { URL.revokeObjectURL(url); }, 1000);
 }
 
-function rowFor({ data: item, section: key }: BrowseRow, active: Session) {
+function rowFor(entry: BrowseRow, active: Session) {
+  if (isPreviewRow(entry)) return previewRow(entry, active);
+  const { data: item, section: key } = entry;
   const row = node('li', 'row');
   const mark = node('span', 'row-icon');
   mark.append(icon(sections[key].path));
@@ -303,7 +411,6 @@ function rowFor({ data: item, section: key }: BrowseRow, active: Session) {
   const meta = node('p', 'row-meta');
   const actions = node('div', 'row-actions');
   let title: string;
-  let excerpt: string | undefined;
   let footer: string | undefined;
   if (key === 'chat') {
     const mine = item.from === 'user';
@@ -313,29 +420,6 @@ function rowFor({ data: item, section: key }: BrowseRow, active: Session) {
     main.append(meta);
     row.append(mark, main, actions);
     return row;
-  } else if (key === 'tasks') {
-    title = short(item.text);
-    const badge = node('span', 'badge', states[item.status]);
-    badge.dataset.status = item.status;
-    meta.append(badge);
-    if (item.owner) meta.append(node('span', 'badge', `Owner ${item.owner}`));
-    if (item.notesCount > 0) meta.append(node('span', 'badge', `Notes ${String(item.notesCount)}`));
-    footer = `From ${item.from}`;
-    actions.append(actionButton('View', () => { void viewTask(item, active); }));
-  } else if (key === 'messages') {
-    title = item.from === active.agent ? `To ${item.to}` : `From ${item.from}`;
-    excerpt = item.text;
-    if (item.to === active.agent) {
-      const badge = node('span', 'badge', item.readAt ? 'Read' : 'Unread');
-      badge.dataset.status = item.readAt ? 'online' : 'doing';
-      meta.append(badge);
-    }
-    actions.append(actionButton('Read', () => { void viewDirect(item, active); }));
-  } else if (key === 'journal') {
-    title = item.text;
-    meta.append(node('span', 'badge', item.type));
-    footer = `By ${item.from}`;
-    actions.append(actionButton('Read', () => viewJournal(item, active)));
   } else if (key === 'activity') {
     const label = events.get(item.type)?.label ?? item.type;
     title = label;
@@ -355,7 +439,6 @@ function rowFor({ data: item, section: key }: BrowseRow, active: Session) {
   if (footer) meta.append(node('span', '', footer));
   meta.append(node('span', '', labelDate(item.time)));
   main.append(node('strong', 'row-title', title));
-  if (excerpt) main.append(node('p', 'row-description', excerpt));
   main.append(meta);
   row.append(mark, main, actions);
   return row;
@@ -374,7 +457,7 @@ function renderAgents(agents: z.output<typeof agentsStatus>, active: Session) {
     if (agent.watching) meta.append(node('span', 'badge', 'Watching'));
     main.append(node('strong', 'row-title', agent.id), meta);
     const actions = node('div', 'row-actions');
-    if (agent.id === active.agent) actions.append(actionButton('Chat', () => { openCompose(); }));
+    if (agent.id === active.agent) actions.append(actionButton('Chat', openChat));
     row.append(mark, main, actions);
     return row;
   });
@@ -393,7 +476,28 @@ function renderPage(view: BrowseView, active: Session, key: BrowseSection, filte
   selection.page = view.page;
   selection.pages = view.pages;
   const items = key === 'chat' ? [...view.items].reverse() : view.items;
-  el('items').replaceChildren(...items.map((row) => rowFor(row, active)));
+  const list = el('items');
+  const scroll = list.scrollTop;
+  const pinChat = key === 'chat' && list.scrollHeight - list.clientHeight - scroll < 32;
+  const focused = document.activeElement instanceof HTMLButtonElement ? document.activeElement.dataset.recordId : undefined;
+  list.replaceChildren(...items.map((row) => rowFor(row, active)));
+  if (key === 'chat') list.scrollTop = pinChat ? list.scrollHeight : scroll;
+  if (isPreviewSection(key)) {
+    const records = items.filter(isPreviewRow);
+    const chosen = records.find(({ data }) => data.id === selectedRecord);
+    if (key === 'messages') {
+      if (chosen) markRecordSelection();
+      else clearRecord();
+    } else {
+      const record = chosen ?? records[0];
+      if (record) void viewRecord(record, active);
+      else clearRecord();
+    }
+    if (focused) {
+      Array.from(list.querySelectorAll<HTMLButtonElement>('[data-record-id]'))
+        .find((button) => button.dataset.recordId === focused)?.focus({ preventScroll: true });
+    }
+  }
   el('empty').hidden = view.total !== 0;
   el('empty-title').textContent = sections[key].empty;
   el('empty-note').textContent = filtered ? 'Change or clear the search and filters' : 'New records appear here';
@@ -405,36 +509,48 @@ function renderPage(view: BrowseView, active: Session, key: BrowseSection, filte
   el('next').disabled = view.page >= view.pages;
 }
 
-function openCompose() {
-  const active = session;
-  if (!active?.agent) return;
-  composeState = { mode: 'chat' };
-  el('compose-title').textContent = `Chat with ${active.agent}`;
-  el('compose-meta').textContent = 'PRIVATE CHAT';
-  el('compose-save').textContent = 'Send message';
-  el('compose-text').value = '';
-  el('compose-error').hidden = true;
-  el('compose').showModal();
-  el('compose-text').focus();
+async function openChat() {
+  if (!session?.agent) return;
+  if (location.hash !== '#chat') history.pushState(null, '', '#chat');
+  if (selection.section !== 'chat') await chooseSection('chat');
+  if (selection.section === 'chat') el('compose-text').focus();
+}
+
+function updateComposer() {
+  el('compose-save').disabled = Boolean(sendingChat) || !el('compose-text').value.trim();
 }
 
 async function submitCompose(event: SubmitEvent) {
   event.preventDefault();
   const active = session;
-  if (!active?.agent || !composeState) return;
-  const text = el('compose-text').value.trim();
-  if (!text) { el('compose-error').textContent = 'Write a message first'; el('compose-error').hidden = false; return; }
-  el('compose-save').disabled = true;
+  const field = el('compose-text');
+  const draft = field.value;
+  const text = draft.trim();
+  if (!active?.agent || selection.section !== 'chat' || sendingChat || !text) return;
+  sendingChat = active;
+  el('compose-error').hidden = true;
+  updateComposer();
   try {
     await active.client.action('chat_send', { text }, active.signal);
     if (session !== active) return;
-    el('compose').close();
-    if (selection.section === 'chat') await loadPage();
-    else await chooseSection('chat');
+    if (field.value === draft) field.value = '';
+    if (!el('compose-form').hidden) {
+      clearTimeout(debounce);
+      selection.page = 1;
+      el('query').value = '';
+      await loadPage();
+      if (!el('compose-form').hidden && session === active) el('items').scrollTop = el('items').scrollHeight;
+    }
   } catch (error) {
-    if (session === active) { el('compose-error').textContent = errorMessage(error); el('compose-error').hidden = false; }
+    if (session === active) {
+      el('compose-error').textContent = errorMessage(error);
+      el('compose-error').hidden = false;
+    }
   } finally {
-    el('compose-save').disabled = false;
+    if (sendingChat === active) {
+      sendingChat = undefined;
+      updateComposer();
+    }
   }
 }
 
@@ -481,17 +597,19 @@ function chooseSection(section: Section) {
     if (link.dataset.section === section) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
-  el('breadcrumb').textContent = current.title;
-  el('section-title').textContent = current.title;
-  el('section-label').textContent = current.label;
-  el('section-description').textContent = current.description;
-  el('section-icon').replaceChildren(icon(current.path));
+  clearRecord(section);
+  const preview = isPreviewSection(section);
+  el('record-preview').hidden = !preview;
+  if (preview) el('record-preview').setAttribute('aria-label', `Selected ${recordLabels[section]}`);
+  el('browse').classList.toggle('has-record-preview', preview);
+  el('browse').classList.toggle('has-chat', section === 'chat');
+  el('section-title').textContent = section === 'chat' && session?.agent ? `Chat with ${session.agent}` : current.title;
   el('empty-icon').replaceChildren(icon(current.path));
   el('query').value = '';
   el('query').placeholder = current.search;
   el('search').hidden = section === 'agents';
   el('size-label').hidden = section === 'agents';
-  el('compose-open').hidden = section !== 'chat';
+  el('compose-form').hidden = section !== 'chat';
   el('filter').value = section === 'tasks' ? 'active' : '';
   el('filter-label').hidden = section !== 'tasks';
   el('items').replaceChildren();
@@ -514,13 +632,16 @@ function disconnect(forget = false) {
   session?.controller.abort();
   pageRequest?.abort();
   previewRequest?.abort();
+  clearRecord();
   clearTimeout(debounce);
   clearTimeout(refresh);
   session = undefined;
-  composeState = undefined;
+  sendingChat = undefined;
+  el('compose-text').value = '';
+  el('compose-error').hidden = true;
+  updateComposer();
   pendingConnection = undefined;
   if (forget) clearStoredToken();
-  el('compose').close();
   el('detail').close();
   el('workspace-dialog').close();
   for (const id of ['items', 'detail-title', 'detail-meta', 'detail-body', 'agent'] as const) el(id).replaceChildren();
@@ -626,9 +747,13 @@ window.addEventListener('hashchange', () => {
   if (session?.agent && selection.section !== hashSection()) void chooseSection(hashSection());
 });
 el('detail').addEventListener('close', () => { previewRequest?.abort(); });
-el('compose-cancel').onclick = () => { el('compose').close(); };
 el('compose-form').onsubmit = (event) => { void submitCompose(event); };
-el('compose-open').onclick = () => { openCompose(); };
+el('compose-text').oninput = updateComposer;
+el('compose-text').onkeydown = (event) => {
+  if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+  event.preventDefault();
+  if (!el('compose-save').disabled) el('compose-form').requestSubmit();
+};
 el('disconnect').onclick = () => { disconnect(true); el('token').focus(); };
 el('workspace-switch').onchange = () => {
   const active = session;
@@ -647,12 +772,7 @@ el('workspace-dialog').addEventListener('close', () => {
   pendingConnection = undefined;
   el('connect-button').disabled = false;
 });
-for (const select of document.querySelectorAll<HTMLSelectElement>('[data-theme-select]')) {
-  select.onchange = () => {
-    const value = select.value;
-    if (value === 'system' || value === 'light' || value === 'dark') applyTheme(value, true);
-  };
-}
+const themePickers = Array.from(document.querySelectorAll<HTMLElement>('[data-theme-picker]'), mountThemePicker);
 el('previous').onclick = () => { changePage(-1); };
 el('next').onclick = () => { changePage(1); };
 el('query').oninput = () => {
