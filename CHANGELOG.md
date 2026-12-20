@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+## [0.3.0] - 2026-12-20
+
+### Changed
+
+- Show dashboard lists and selected records side by side, with a compact theme control
+- Refresh the project site and dashboard preview
+- Keep task notes focused on the task and use the journal for reusable information in the team coordination skill
+
+### Fixed
+
+- Include completed tasks when the dashboard filter is set to "All statuses"
+- Attach the Compose file and setup guide for the versioned GHCR image to the release
+
 ## [0.2.0] - 2026-12-05
 
 ### Added
